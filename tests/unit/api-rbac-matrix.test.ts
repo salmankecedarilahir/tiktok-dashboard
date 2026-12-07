@@ -19,7 +19,9 @@ const {
     user: {
       findUnique: vi.fn(),
       findMany: vi.fn(),
+      create: vi.fn(),
       update: vi.fn(),
+      count: vi.fn(),
     },
     brief: {
       findMany: vi.fn(),
@@ -62,6 +64,10 @@ const {
     },
     staff: {
       findMany: vi.fn(),
+      findUnique: vi.fn(),
+      findFirst: vi.fn(),
+      create: vi.fn(),
+      update: vi.fn(),
     },
     teamRole: {
       findMany: vi.fn(),
@@ -195,7 +201,12 @@ import {
 } from "@/app/api/inhouse/contributions/[id]/route";
 import { GET as contributionPdfGet } from "@/app/api/inhouse/contributions/[id]/pdf/route";
 import { POST as refreshPost } from "@/app/api/refresh/route";
-import { GET as usersGet } from "@/app/api/users/route";
+import { GET as usersGet, POST as usersPost } from "@/app/api/users/route";
+import {
+  GET as userByIdGet,
+  PATCH as userByIdPatch,
+} from "@/app/api/users/[id]/route";
+import { POST as userResetPasswordPost } from "@/app/api/users/[id]/reset-password/route";
 
 function makeSession(role: Role): Session {
   return {
@@ -221,12 +232,54 @@ function resetMocksForSuccess() {
   vi.clearAllMocks();
 
   mockPrisma.user.findUnique.mockResolvedValue({
-    id: "user-1",
+    id: "11111111-1111-4111-8111-111111111111",
     email: "u@example.com",
+    name: "User One",
+    role: "VIEWER",
+    isActive: true,
+    mustChangePassword: false,
+    tokenVersion: 0,
+    createdAt: new Date("2026-01-01T00:00:00Z"),
+    staff: null,
     passwordHash: "hashed",
   });
   mockPrisma.user.findMany.mockResolvedValue([]);
-  mockPrisma.user.update.mockResolvedValue({});
+  mockPrisma.user.create.mockResolvedValue({
+    id: "22222222-2222-4222-8222-222222222222",
+    email: "new@example.com",
+    name: "New User",
+    role: "VIEWER",
+    isActive: true,
+    mustChangePassword: true,
+    tokenVersion: 0,
+    createdAt: new Date("2026-01-01T00:00:00Z"),
+  });
+  mockPrisma.user.update.mockResolvedValue({
+    id: "11111111-1111-4111-8111-111111111111",
+    email: "u@example.com",
+    name: "User Updated",
+    role: "EDITOR",
+    isActive: true,
+    mustChangePassword: false,
+    tokenVersion: 1,
+    createdAt: new Date("2026-01-01T00:00:00Z"),
+    staff: null,
+  });
+  mockPrisma.user.count.mockResolvedValue(2);
+  mockPrisma.staff.findUnique.mockResolvedValue(null);
+  mockPrisma.staff.findFirst.mockResolvedValue(null);
+  mockPrisma.staff.create.mockResolvedValue({
+    id: "33333333-3333-4333-8333-333333333333",
+    name: "New User",
+    type: "INTERNAL",
+    isActive: true,
+  });
+  mockPrisma.staff.update.mockResolvedValue({
+    id: "33333333-3333-4333-8333-333333333333",
+    name: "User Updated",
+    type: "INTERNAL",
+    isActive: true,
+  });
   mockBcryptCompare.mockResolvedValue(true);
   mockBcryptHash.mockResolvedValue("new-hash");
 
@@ -662,6 +715,68 @@ const ENDPOINTS: EndpointCase[] = [
     name: "GET /api/users",
     call: () => usersGet(new NextRequest("http://localhost/api/users")),
     allowed: { ADMIN: true, EDITOR: true, VIEWER: true },
+  },
+  {
+    name: "POST /api/users",
+    call: () =>
+      usersPost(
+        jsonReq("http://localhost/api/users", "POST", {
+          name: "New User",
+          email: "new@example.com",
+          role: "VIEWER",
+          password: "password123",
+        })
+      ),
+    allowed: { ADMIN: true, EDITOR: false, VIEWER: false },
+  },
+  {
+    name: "GET /api/users/[id]",
+    call: () =>
+      userByIdGet(
+        new NextRequest(
+          "http://localhost/api/users/11111111-1111-4111-8111-111111111111"
+        ),
+        {
+          params: Promise.resolve({
+            id: "11111111-1111-4111-8111-111111111111",
+          }),
+        }
+      ),
+    allowed: { ADMIN: true, EDITOR: false, VIEWER: false },
+  },
+  {
+    name: "PATCH /api/users/[id]",
+    call: () =>
+      userByIdPatch(
+        jsonReq(
+          "http://localhost/api/users/11111111-1111-4111-8111-111111111111",
+          "PATCH",
+          { name: "User Updated" }
+        ),
+        {
+          params: Promise.resolve({
+            id: "11111111-1111-4111-8111-111111111111",
+          }),
+        }
+      ),
+    allowed: { ADMIN: true, EDITOR: false, VIEWER: false },
+  },
+  {
+    name: "POST /api/users/[id]/reset-password",
+    call: () =>
+      userResetPasswordPost(
+        jsonReq(
+          "http://localhost/api/users/11111111-1111-4111-8111-111111111111/reset-password",
+          "POST",
+          { newPassword: "newpassword123" }
+        ),
+        {
+          params: Promise.resolve({
+            id: "11111111-1111-4111-8111-111111111111",
+          }),
+        }
+      ),
+    allowed: { ADMIN: true, EDITOR: false, VIEWER: false },
   },
 ];
 

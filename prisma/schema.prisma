@@ -191,12 +191,15 @@ model User {
   name               String
   passwordHash       String   @map("password_hash")
   role               Role     @default(VIEWER)
+  isActive           Boolean  @default(true) @map("is_active")
+  tokenVersion       Int      @default(0) @map("token_version")
   mustChangePassword Boolean  @default(false) @map("must_change_password")
   createdAt          DateTime @default(now()) @map("created_at")
 
   staff               Staff?
   contributionMembers ContributionPlanMember[]
 
+  @@index([isActive])
   @@map("users")
 }
 

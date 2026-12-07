@@ -33,6 +33,7 @@ import { usePermission } from "@/hooks/use-permission";
 import { ROLE_BADGE_VARIANT } from "@/lib/permissions";
 import ChannelLayout from "@/app/dashboard/channel/layout";
 import ImportLayout from "@/app/dashboard/import/layout";
+import UsersLayout from "@/app/dashboard/users/layout";
 import NewBriefLayout from "@/app/dashboard/briefs/new/layout";
 import NewCampaignLayout from "@/app/dashboard/campaigns/new/layout";
 
@@ -91,6 +92,12 @@ describe("Server layout guards (channel, import, briefs/new, campaigns/new)", ()
     {
       name: "ImportLayout",
       Layout: ImportLayout,
+      fallback: "/dashboard/campaigns",
+      allowed: { ADMIN: true, EDITOR: false, VIEWER: false },
+    },
+    {
+      name: "UsersLayout",
+      Layout: UsersLayout,
       fallback: "/dashboard/campaigns",
       allowed: { ADMIN: true, EDITOR: false, VIEWER: false },
     },
