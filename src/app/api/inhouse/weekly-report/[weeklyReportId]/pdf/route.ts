@@ -4,6 +4,7 @@ import { renderToStream } from "@react-pdf/renderer";
 import { prisma } from "@/lib/prisma";
 import { createLogger } from "@/lib/logger";
 import { can, withAuth } from "@/lib/authz";
+import { uuidSchema } from "@/lib/master-data-server";
 import {
   InhouseWeeklyReportPDF,
   InhouseWeeklyReportData,
@@ -30,6 +31,7 @@ export const GET = withAuth<{ weeklyReportId: string }>(
   "inhouse:read",
   async (_req: NextRequest, { session, params }) => {
     const { weeklyReportId } = await params;
+    uuidSchema.parse(weeklyReportId);
 
     const report = await prisma.inhouseWeeklyReport.findUnique({
       where: { id: weeklyReportId },
@@ -111,6 +113,7 @@ export const GET = withAuth<{ weeklyReportId: string }>(
       headers: {
         "Content-Type": "application/pdf",
         "Content-Disposition": 'attachment; filename="' + filename + '"',
+        "Cache-Control": "private, no-store",
       },
     });
   },

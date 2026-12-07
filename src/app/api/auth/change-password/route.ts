@@ -6,28 +6,45 @@ import { prisma } from "@/lib/prisma";
 import { createLogger } from "@/lib/logger";
 import { withAuth } from "@/lib/authz";
 import { newPasswordSchema } from "@/lib/password-policy";
+import {
+  checkPasswordChangeRateLimit,
+  recordPasswordChangeFailure,
+  resetPasswordChangeRateLimit,
+} from "@/lib/login-rate-limit";
 
 const log = createLogger({ module: "api/auth/change-password" });
 
 const schema = z
   .object({
-    currentPassword: z.string().min(1, "Password lama wajib diisi"),
+    currentPassword: z.string().min(1, "Password lama wajib diisi").max(128),
     newPassword: newPasswordSchema,
     confirmPassword: z.string().min(1, "Konfirmasi password wajib diisi"),
   })
   .refine((d) => d.newPassword === d.confirmPassword, {
     message: "Password baru tidak cocok",
     path: ["confirmPassword"],
+  })
+  .refine((d) => d.newPassword !== d.currentPassword, {
+    message: "Password baru harus berbeda dari password lama",
+    path: ["newPassword"],
   });
 
 export const POST = withAuth(
   "account:changePassword",
   async (req: NextRequest, { session }) => {
-    // session.user.id berasal dari JWT yang kita populate sendiri — kalau
-    // missing artinya token stale (session callback sebenarnya sudah handle,
-    // tapi defensive di sini juga).
     if (!session.user.id) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    const rateLimit = checkPasswordChangeRateLimit(session.user.id);
+    if (!rateLimit.allowed) {
+      return NextResponse.json(
+        { error: "Terlalu banyak percobaan salah. Coba lagi nanti." },
+        {
+          status: 429,
+          headers: { "Retry-After": String(rateLimit.retryAfterSeconds) },
+        }
+      );
     }
 
     const body = await req.json();
@@ -39,7 +56,6 @@ export const POST = withAuth(
     });
 
     if (!user) {
-      // Session valid tapi user di-delete dari DB — anomali.
       log.warn({ userId: session.user.id }, "change-password: session user not in DB");
       return NextResponse.json({ error: "User tidak ditemukan" }, { status: 404 });
     }
@@ -51,6 +67,7 @@ export const POST = withAuth(
 
     const ok = await bcrypt.compare(parsed.currentPassword, user.passwordHash);
     if (!ok) {
+      recordPasswordChangeFailure(user.id);
       log.warn({ email: user.email }, "change-password: wrong current password");
       return NextResponse.json(
         { error: "Password lama tidak benar" },
@@ -58,14 +75,23 @@ export const POST = withAuth(
       );
     }
 
+    resetPasswordChangeRateLimit(user.id);
+
     const newHash = await bcrypt.hash(parsed.newPassword, 10);
     await prisma.user.update({
       where: { id: user.id },
-      data: { passwordHash: newHash, mustChangePassword: false },
+      data: {
+        passwordHash: newHash,
+        mustChangePassword: false,
+        tokenVersion: { increment: 1 },
+      },
     });
 
-    log.info({ email: user.email }, "change-password: success");
-    return NextResponse.json({ message: "Password berhasil diubah" });
+    log.info({ email: user.email }, "change-password: success and revoked old sessions");
+    return NextResponse.json({
+      message: "Password berhasil diubah. Silakan login kembali dengan password baru.",
+      sessionRevoked: true,
+    });
   },
   {
     log,

@@ -61,6 +61,8 @@ import { POST as briefConvertPost } from "@/app/api/briefs/[id]/convert-to-campa
 const STAFF_JUAN_ID = "11111111-1111-4111-8111-111111111111";
 const TEAM_ROLE_PM_ID = "22222222-2222-4222-8222-222222222222";
 const MEMBER_JUAN_ID = "33333333-3333-4333-8333-333333333333";
+const VALID_PLAN_ID = "55555555-5555-4555-8555-555555555555";
+const VALID_BRIEF_ID = "66666666-6666-4666-8666-666666666666";
 
 function editorSession(): Session {
   return {
@@ -91,9 +93,9 @@ function rawJsonReq(url: string, method: string, body: unknown): NextRequest {
 interface BriefRecord {
   id: string;
   brandId: string;
-  brand: { id: string; name: string; logoUrl: string | null };
+  brand: { id: string; name: string; logoUrl: string | null; isActive?: boolean };
   packageId: string | null;
-  package: { id: string; name: string } | null;
+  package: { id: string; name: string; isActive?: boolean } | null;
   campaignName: string | null;
   description: string | null;
   customPrice: number | null;
@@ -194,12 +196,19 @@ function setupTransactionalBriefStore(initialBrief: BriefRecord | null, options?
             where,
             data,
           }: {
-            where: { id: string; campaignId: string | null };
+            where: {
+              id: string;
+              campaignId: string | null;
+              status?: { notIn?: string[] };
+            };
             data: { campaignId: string; status: string };
           }) => {
             lockHolder.release = await acquireRowLock();
             const current = briefs.get(where.id);
             if (!current || current.campaignId !== where.campaignId) {
+              return { count: 0 };
+            }
+            if (where.status?.notIn?.includes(current.status)) {
               return { count: 0 };
             }
             staged.briefUpdate = {
@@ -433,7 +442,7 @@ describe("Contributions POST/PUT Zod validation (#16, #8)", () => {
   });
 
   describe("PUT /api/inhouse/contributions/[id]", () => {
-    const planId = "cp-1";
+    const planId = VALID_PLAN_ID;
     const existingPlan = {
       id: planId,
       campaignId: null,
@@ -639,12 +648,13 @@ describe("Brief convert-to-campaign concurrency & atomicity (TC-13b, #16)", () =
 
   function makeBrief(overrides?: Partial<BriefRecord>): BriefRecord {
     return {
-      id: "brief-1",
+      id: VALID_BRIEF_ID,
       brandId: "11111111-1111-4111-8111-111111111111",
       brand: {
         id: "11111111-1111-4111-8111-111111111111",
         name: "Brand X",
         logoUrl: null,
+        isActive: true,
       },
       packageId: null,
       package: null,
@@ -664,29 +674,29 @@ describe("Brief convert-to-campaign concurrency & atomicity (TC-13b, #16)", () =
 
     const responses = await Promise.all([
       briefConvertPost(
-        new NextRequest("http://localhost/api/briefs/brief-1/convert-to-campaign", {
+        new NextRequest(`http://localhost/api/briefs/${VALID_BRIEF_ID}/convert-to-campaign`, {
           method: "POST",
         }),
-        { params: Promise.resolve({ id: "brief-1" }) }
+        { params: Promise.resolve({ id: VALID_BRIEF_ID }) }
       ),
       briefConvertPost(
-        new NextRequest("http://localhost/api/briefs/brief-1/convert-to-campaign", {
+        new NextRequest(`http://localhost/api/briefs/${VALID_BRIEF_ID}/convert-to-campaign`, {
           method: "POST",
         }),
-        { params: Promise.resolve({ id: "brief-1" }) }
+        { params: Promise.resolve({ id: VALID_BRIEF_ID }) }
       ),
       briefConvertPost(
-        new NextRequest("http://localhost/api/briefs/brief-1/convert-to-campaign", {
+        new NextRequest(`http://localhost/api/briefs/${VALID_BRIEF_ID}/convert-to-campaign`, {
           method: "POST",
         }),
-        { params: Promise.resolve({ id: "brief-1" }) }
+        { params: Promise.resolve({ id: VALID_BRIEF_ID }) }
       ),
     ]);
 
     const statuses = responses.map((r) => r.status).sort((a, b) => a - b);
     expect(statuses).toEqual([200, 409, 409]);
 
-    const finalBrief = store.briefs.get("brief-1");
+    const finalBrief = store.briefs.get(VALID_BRIEF_ID);
     expect(finalBrief?.campaignId).toBeTruthy();
     expect(finalBrief?.status).toBe("ACTIVE");
 
@@ -709,16 +719,16 @@ describe("Brief convert-to-campaign concurrency & atomicity (TC-13b, #16)", () =
     const store = setupTransactionalBriefStore(makeBrief(), { failPlanCreate: true });
 
     const res = await briefConvertPost(
-      new NextRequest("http://localhost/api/briefs/brief-1/convert-to-campaign", {
+      new NextRequest(`http://localhost/api/briefs/${VALID_BRIEF_ID}/convert-to-campaign`, {
         method: "POST",
       }),
-      { params: Promise.resolve({ id: "brief-1" }) }
+      { params: Promise.resolve({ id: VALID_BRIEF_ID }) }
     );
 
     expect(res.status).toBe(500);
     expect(store.campaigns.size).toBe(0);
     expect(store.contributionPlans.size).toBe(0);
-    expect(store.briefs.get("brief-1")?.campaignId).toBeNull();
+    expect(store.briefs.get(VALID_BRIEF_ID)?.campaignId).toBeNull();
   });
 
   it("returns 400 when brief is missing campaignName, startDate, or endDate", async () => {
@@ -727,10 +737,10 @@ describe("Brief convert-to-campaign concurrency & atomicity (TC-13b, #16)", () =
     );
 
     const res = await briefConvertPost(
-      new NextRequest("http://localhost/api/briefs/brief-1/convert-to-campaign", {
+      new NextRequest(`http://localhost/api/briefs/${VALID_BRIEF_ID}/convert-to-campaign`, {
         method: "POST",
       }),
-      { params: Promise.resolve({ id: "brief-1" }) }
+      { params: Promise.resolve({ id: VALID_BRIEF_ID }) }
     );
 
     expect(res.status).toBe(400);
@@ -742,10 +752,10 @@ describe("Brief convert-to-campaign concurrency & atomicity (TC-13b, #16)", () =
     setupTransactionalBriefStore(makeBrief({ campaignId: "existing-camp-1" }));
 
     const res = await briefConvertPost(
-      new NextRequest("http://localhost/api/briefs/brief-1/convert-to-campaign", {
+      new NextRequest(`http://localhost/api/briefs/${VALID_BRIEF_ID}/convert-to-campaign`, {
         method: "POST",
       }),
-      { params: Promise.resolve({ id: "brief-1" }) }
+      { params: Promise.resolve({ id: VALID_BRIEF_ID }) }
     );
 
     expect(res.status).toBe(409);

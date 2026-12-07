@@ -82,6 +82,18 @@ export function withAuth<
   ): Promise<NextResponse> => {
     try {
       const session = await getSessionOrThrow();
+      if (
+        session.user.mustChangePassword &&
+        permission !== "account:changePassword"
+      ) {
+        return NextResponse.json(
+          {
+            error: "Wajib mengganti password terlebih dahulu",
+            code: "MUST_CHANGE_PASSWORD",
+          },
+          { status: 403 }
+        );
+      }
       requirePermission(session, permission);
 
       const params = context?.params ?? Promise.resolve({} as TParams);
@@ -103,6 +115,16 @@ export function withAuth<
       if (err instanceof SyntaxError) {
         return NextResponse.json(
           { error: "Format JSON tidak valid" },
+          { status: 400 }
+        );
+      }
+
+      if (
+        err instanceof Prisma.PrismaClientKnownRequestError &&
+        err.code === "P2023"
+      ) {
+        return NextResponse.json(
+          { error: "ID tidak valid" },
           { status: 400 }
         );
       }

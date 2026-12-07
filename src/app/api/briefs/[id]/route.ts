@@ -19,25 +19,31 @@ import {
   resolveActiveLeadSource,
   resolveActivePackage,
   resolveActiveStaffList,
+  uuidSchema,
 } from "@/lib/master-data-server";
+import {
+  isoDateOrDatetimeSchema,
+  optionalIsoDateOrDatetimeSchema,
+  optionalNonNegativeInt4Schema,
+} from "@/lib/validation";
 
 const log = createLogger({ module: "api/briefs/[id]" });
 
 const patchSchema = z.object({
   brandId: z.string().uuid("Brand tidak valid").optional(),
   brandContactId: z.string().uuid("Kontak brand tidak valid").nullable().optional(),
-  inquiryDate: z.string().datetime().or(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)).optional(),
+  inquiryDate: isoDateOrDatetimeSchema.optional(),
   leadSourceId: z.string().uuid("Sumber lead tidak valid").nullable().optional(),
   status: z.enum(BRIEF_STATUSES).optional(),
 
   campaignName: z.string().max(200).nullable().optional(),
   description: z.string().max(5000).nullable().optional(),
   packageId: z.string().uuid("Paket tidak valid").nullable().optional(),
-  customPrice: z.coerce.number().int().min(0).nullable().optional(),
+  customPrice: optionalNonNegativeInt4Schema("Harga custom tidak boleh negatif"),
   deliverables: z.string().max(2000).nullable().optional(),
-  startDate: z.string().datetime().or(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)).nullable().optional(),
-  endDate: z.string().datetime().or(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)).nullable().optional(),
-  viewsGuarantee: z.coerce.number().int().min(0).nullable().optional(),
+  startDate: optionalIsoDateOrDatetimeSchema,
+  endDate: optionalIsoDateOrDatetimeSchema,
+  viewsGuarantee: optionalNonNegativeInt4Schema("Views guarantee tidak boleh negatif"),
   requirements: z.string().max(2000).nullable().optional(),
 
   staffIds: z.array(z.string().uuid("ID staf tidak valid")).optional(),
@@ -59,6 +65,7 @@ export const GET = withAuth<{ id: string }>(
   "brief:read",
   async (_req: NextRequest, { session, params }) => {
     const { id } = await params;
+    uuidSchema.parse(id);
 
     const brief = await prisma.brief.findUnique({
       where: { id },
@@ -139,6 +146,7 @@ export const PATCH = withAuth<{ id: string }>(
   async (req: NextRequest, { params }) => {
     try {
       const { id } = await params;
+      uuidSchema.parse(id);
       const body = await req.json();
       const parsed = patchSchema.parse(body);
 
@@ -295,15 +303,41 @@ export const PATCH = withAuth<{ id: string }>(
         return tx.brief.update({
           where: { id },
           data,
+          include: {
+            brand: { select: { id: true, name: true, logoUrl: true, isActive: true } },
+            contact: {
+              select: { id: true, name: true, position: true, phone: true, email: true, isActive: true },
+            },
+            leadSource: { select: { id: true, name: true, isActive: true } },
+            package: { select: { id: true, name: true, isActive: true } },
+            assignees: {
+              include: { staff: { select: { id: true, name: true, isActive: true } } },
+              orderBy: { createdAt: "asc" },
+            },
+          },
         });
       });
 
       log.info({ id, status: brief.status }, "Updated brief");
 
+      const assignees = Array.isArray(brief.assignees) ? brief.assignees : [];
+      const staffAssignees = assignees.map((a) => ({
+        id: a.staff.id,
+        name: a.staff.name,
+        isActive: a.staff.isActive,
+      }));
+
       return NextResponse.json({
         success: true,
         brief: {
           ...brief,
+          brandName: brief.brand?.name ?? "",
+          brandContact: brief.contact ? formatBrandContactDisplay(brief.contact) : null,
+          source: brief.leadSource?.name ?? null,
+          packageType: brief.package?.name ?? null,
+          assignedTo: staffAssignees.length > 0 ? staffAssignees.map((s) => s.name).join(", ") : null,
+          staffIds: staffAssignees.map((s) => s.id),
+          staffAssignees,
           inquiryDate: brief.inquiryDate.toISOString(),
           startDate: brief.startDate?.toISOString() ?? null,
           endDate: brief.endDate?.toISOString() ?? null,
@@ -329,9 +363,10 @@ export const DELETE = withAuth<{ id: string }>(
   "brief:delete",
   async (_req: NextRequest, { params }) => {
     const { id } = await params;
+    uuidSchema.parse(id);
     await prisma.brief.delete({ where: { id } });
     log.info({ id }, "Deleted brief");
     return NextResponse.json({ success: true });
   },
-  { log, errorMessage: "Failed to delete brief", notFoundMessage: "Brief not found" }
+  { log, errorMessage: "Failed to delete brief", notFoundMessage: "Brief not found", useFirstZodMessage: true }
 );

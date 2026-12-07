@@ -3,7 +3,7 @@ import { z } from "zod";
 
 import { prisma } from "@/lib/prisma";
 import { createLogger } from "@/lib/logger";
-import { withAuth } from "@/lib/authz";
+import { can, withAuth } from "@/lib/authz";
 import { cleanDisplayName, normalizeMasterName } from "@/lib/master-data-normalize";
 import {
   handleMasterDataError,
@@ -49,14 +49,15 @@ const patchStaffSchema = z.object({
 
 export const PATCH = withAuth<{ id: string }>(
   "master:write",
-  async (req: NextRequest, { params }) => {
+  async (req: NextRequest, { session, params }) => {
     try {
+      const canManageUsers = can(session.user.role, "user:manage");
       const { id } = await params;
       uuidSchema.parse(id);
 
       const current = await prisma.staff.findUnique({
         where: { id },
-        select: { id: true, normalizedName: true },
+        select: { id: true, normalizedName: true, userId: true, type: true, isActive: true },
       });
       if (!current) {
         return NextResponse.json({ error: "Staf tidak ditemukan" }, { status: 404 });
@@ -64,6 +65,22 @@ export const PATCH = withAuth<{ id: string }>(
 
       const body = await req.json();
       const parsed = patchStaffSchema.parse(body);
+
+      // Jaga invarian 1:1 User <-> INTERNAL Staff & sinkronisasi User.isActive (#4/#17)
+      if (current.userId !== null) {
+        if (parsed.type !== undefined && parsed.type !== "INTERNAL") {
+          throw new MasterDataError(
+            400,
+            "Staf yang terhubung ke akun user harus bertipe INTERNAL"
+          );
+        }
+        if (parsed.isActive !== undefined && parsed.isActive !== current.isActive) {
+          throw new MasterDataError(
+            400,
+            "Status aktif staf yang terhubung ke akun user harus dikelola melalui menu Manajemen User"
+          );
+        }
+      }
 
       const data: Record<string, unknown> = {};
       if (parsed.name !== undefined) {
@@ -105,12 +122,12 @@ export const PATCH = withAuth<{ id: string }>(
           name: updated.name,
           normalizedName: updated.normalizedName,
           nickname: updated.nickname,
-          email: updated.email,
-          phone: updated.phone,
+          email: canManageUsers ? updated.email : null,
+          phone: canManageUsers ? updated.phone : null,
           type: updated.type,
           isActive: updated.isActive,
-          userId: updated.userId,
-          user: updated.user,
+          userId: canManageUsers ? updated.userId : null,
+          user: canManageUsers ? updated.user : null,
           referenceCount:
             updated._count.briefAssignments + updated._count.contributionMembers,
           counts: updated._count,
@@ -149,6 +166,16 @@ export const DELETE = withAuth<{ id: string }>(
 
     if (!staff) {
       return NextResponse.json({ error: "Staf tidak ditemukan" }, { status: 404 });
+    }
+
+    if (staff.userId !== null) {
+      return NextResponse.json(
+        {
+          error:
+            "Staf yang terhubung ke akun user tidak dapat dihapus atau dinonaktifkan di sini. Kelola status akun melalui menu Manajemen User.",
+        },
+        { status: 400 }
+      );
     }
 
     const referenceCount =

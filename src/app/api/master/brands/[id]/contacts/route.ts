@@ -135,8 +135,18 @@ export const POST = withAuth<{ id: string }>(
         );
       }
 
+      const effectiveIsActive = parsed.isActive ?? true;
+      const effectiveIsPrimary = effectiveIsActive ? (parsed.isPrimary ?? false) : false;
+
+      if (parsed.isPrimary === true && !effectiveIsActive) {
+        throw new MasterDataError(
+          400,
+          "Kontak yang nonaktif tidak dapat dijadikan kontak utama (primary)"
+        );
+      }
+
       const contact = await prisma.$transaction(async (tx) => {
-        if (parsed.isPrimary) {
+        if (effectiveIsPrimary) {
           await tx.brandContact.updateMany({
             where: { brandId, isPrimary: true },
             data: { isPrimary: false },
@@ -150,8 +160,8 @@ export const POST = withAuth<{ id: string }>(
             position: parsed.position ?? null,
             phone: parsed.phone ?? null,
             email: parsed.email ?? null,
-            isPrimary: parsed.isPrimary ?? false,
-            isActive: parsed.isActive ?? true,
+            isPrimary: effectiveIsPrimary,
+            isActive: effectiveIsActive,
           },
         });
       });

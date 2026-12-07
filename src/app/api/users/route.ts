@@ -154,7 +154,7 @@ export const POST = withAuth(
           ...user,
           staff: linkedStaff,
         };
-      });
+      }, { maxWait: 10_000, timeout: 20_000 });
 
       log.info(
         {

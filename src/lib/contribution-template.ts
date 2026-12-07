@@ -250,7 +250,11 @@ export function calculateContribution(
     }
   >();
 
+  // Deduplikasi member berdasarkan id agar duplikat input tidak menggandakan alokasi
+  const uniqueMembers: ContributionMemberInput[] = [];
   for (const m of members) {
+    if (!m.id || memberMap.has(m.id)) continue;
+    uniqueMembers.push(m);
     memberMap.set(m.id, {
       memberId: m.id,
       staffId: m.staffId ?? null,
@@ -293,7 +297,7 @@ export function calculateContribution(
   // Nilai bersih brand yang dibagi berdasarkan persentase bobot task
   const netBrandAmount = Math.max(0, totalAmount - totalProductionCost);
 
-  const memberCount = members.length;
+  const memberCount = uniqueMembers.length;
 
   // 2. Distribusikan persentase bobot task berbasis memberId
   for (const task of tasks) {
@@ -303,7 +307,7 @@ export function calculateContribution(
     if (task.isAllTeam) {
       if (memberCount > 0) {
         const share = taskWeight / memberCount;
-        for (const m of members) {
+        for (const m of uniqueMembers) {
           const target = memberMap.get(m.id);
           if (target) {
             target.percentage += share;
@@ -339,10 +343,12 @@ export function calculateContribution(
   }
 
   // 3. Susun hasil per member dengan pembulatan seimbang (Largest Remainder Method)
-  const rawPercentages = members.map((m) => {
+  // Tie-breaker deterministik berdasarkan `member.id` agar hasil 100% invarian terhadap rename Staff.
+  const rawPercentages = uniqueMembers.map((m) => {
     const item = memberMap.get(m.id);
     return item ? item.percentage : 0;
   });
+  const tieBreakerIds = uniqueMembers.map((m) => m.id);
 
   const totalRawPercentage = rawPercentages.reduce((a, b) => a + b, 0);
   const targetAllocatedPercentage =
@@ -351,7 +357,8 @@ export function calculateContribution(
   // Alokasikan persentase dalam basis points (seperseratus persen) agar total tepat
   const hundredths = allocateIntegers(
     Math.round(targetAllocatedPercentage * 100),
-    rawPercentages
+    rawPercentages,
+    tieBreakerIds
   );
   const roundedPercentages = hundredths.map((h) => h / 100);
 
@@ -361,14 +368,15 @@ export function calculateContribution(
   );
   const allocatedFees = allocateIntegers(
     targetAllocatedAmount,
-    rawPercentages
+    rawPercentages,
+    tieBreakerIds
   );
 
   const memberResults: MemberCalculation[] = [];
   let totalAllocatedPercentage = 0;
   let totalAllocatedAmount = 0;
 
-  members.forEach((m, idx) => {
+  uniqueMembers.forEach((m, idx) => {
     const item = memberMap.get(m.id);
     const percentage = roundedPercentages[idx] ?? 0;
     const feeFromPercentage = allocatedFees[idx] ?? 0;
@@ -422,18 +430,30 @@ export function calculateContribution(
  * Largest Remainder Method (Hare-Niemeyer) for distributing an integer total
  * proportionally according to weights without rounding accumulation errors.
  */
-function allocateIntegers(total: number, weights: number[]): number[] {
+function allocateIntegers(
+  total: number,
+  weights: number[],
+  tieBreakerKeys?: string[]
+): number[] {
   const sumWeights = weights.reduce((a, b) => a + b, 0);
   if (sumWeights === 0 || total === 0) return weights.map(() => 0);
 
   const exacts = weights.map((w) => (w / sumWeights) * total);
   const floors = exacts.map((e) => Math.floor(e));
-  const remainders = exacts.map((e, i) => ({ index: i, rem: e - (floors[i] ?? 0) }));
+  const remainders = exacts.map((e, i) => ({
+    index: i,
+    rem: e - (floors[i] ?? 0),
+    tieKey: tieBreakerKeys?.[i] ?? String(i),
+  }));
 
   const diff = total - floors.reduce((a, b) => a + b, 0);
 
-  // Distribute the remaining units to the largest fractional remainders
-  remainders.sort((a, b) => b.rem - a.rem);
+  // Distribute remaining units to largest fractional remainders with deterministic ID tie-breaker
+  remainders.sort((a, b) => {
+    const remDiff = b.rem - a.rem;
+    if (Math.abs(remDiff) > 1e-12) return remDiff;
+    return a.tieKey.localeCompare(b.tieKey);
+  });
 
   const result = [...floors];
   for (let i = 0; i < diff && i < remainders.length; i++) {

@@ -20,6 +20,7 @@ import {
   resolveActiveTeamRoleList,
   uuidSchema,
 } from "@/lib/master-data-server";
+import { MAX_PG_INT4 } from "@/lib/validation";
 
 const log = createLogger({ module: "api/inhouse/contributions/[id]" });
 
@@ -64,6 +65,7 @@ const taskSchema = z.object({
     .number()
     .int("Urutan task harus bilangan bulat")
     .min(1, "Urutan task minimal 1")
+    .max(MAX_PG_INT4, "Urutan task melebihi batas maksimum")
     .optional(),
   title: z.string().trim().min(1, "Judul task wajib diisi").max(200),
   weight: z
@@ -94,25 +96,36 @@ const productionCostSchema = z.object({
   splits: z.array(productionCostSplitSchema).optional(),
 });
 
-const putContributionSchema = z.object({
-  title: z.string().trim().min(1, "Judul plan wajib diisi").max(200).optional(),
-  brandId: optionalNullableUuidSchema,
-  totalAmount: nonNegativeIntSchema.optional(),
-  objective: z.string().max(5000).nullable().optional(),
-  planType: z.string().max(500).nullable().optional(),
-  howTo: z.string().max(2000).nullable().optional(),
-  notes: z.string().max(5000).nullable().optional(),
-  date: validDateSchema.optional(),
-  status: z.enum(["DRAFT", "ACTIVE", "ARCHIVED"]).optional(),
-  members: z.array(memberSchema).optional(),
-  tasks: z.array(taskSchema).optional(),
-  productionCosts: z.array(productionCostSchema).optional(),
-});
+const putContributionSchema = z
+  .object({
+    title: z.string().trim().min(1, "Judul plan wajib diisi").max(200).optional(),
+    brandId: optionalNullableUuidSchema,
+    totalAmount: nonNegativeIntSchema.optional(),
+    objective: z.string().max(5000).nullable().optional(),
+    planType: z.string().max(500).nullable().optional(),
+    howTo: z.string().max(2000).nullable().optional(),
+    notes: z.string().max(5000).nullable().optional(),
+    date: validDateSchema.optional(),
+    status: z.enum(["DRAFT", "ACTIVE", "ARCHIVED"]).optional(),
+    members: z.array(memberSchema).optional(),
+    tasks: z.array(taskSchema).optional(),
+    productionCosts: z.array(productionCostSchema).optional(),
+  })
+  .refine(
+    (d) =>
+      !Array.isArray(d.tasks) ||
+      d.tasks.reduce((sum, t) => sum + t.weight, 0) <= 100.0001,
+    {
+      message: "Total bobot seluruh task tidak boleh melebihi 100%",
+      path: ["tasks"],
+    }
+  );
 
 export const GET = withAuth<{ id: string }>(
   "contribution:read",
   async (_req: NextRequest, { session, params }) => {
     const { id } = await params;
+    uuidSchema.parse(id);
 
     const plan = await prisma.contributionPlan.findUnique({
       where: { id },
@@ -142,6 +155,7 @@ export const PUT = withAuth<{ id: string }>(
   async (req: NextRequest, { params }) => {
     try {
       const { id } = await params;
+      uuidSchema.parse(id);
       const body = await req.json();
       const parsed = putContributionSchema.parse(body);
 
@@ -190,6 +204,7 @@ export const PUT = withAuth<{ id: string }>(
       let staffById = new Map<string, { id: string; userId: string | null }>();
       if (Array.isArray(members)) {
         const seenStaff = new Set<string>();
+        const seenMemberIds = new Set<string>();
         for (const m of members) {
           if (seenStaff.has(m.staffId)) {
             throw new MasterDataError(
@@ -198,6 +213,15 @@ export const PUT = withAuth<{ id: string }>(
             );
           }
           seenStaff.add(m.staffId);
+          if (m.id) {
+            if (seenMemberIds.has(m.id)) {
+              throw new MasterDataError(
+                400,
+                "ID kontributor tidak boleh duplikat"
+              );
+            }
+            seenMemberIds.add(m.id);
+          }
         }
 
         const existingStaffIds = new Set(existing.members.map((m) => m.staffId));
@@ -288,29 +312,65 @@ export const PUT = withAuth<{ id: string }>(
             .map((m) => m.id);
 
           if (removedIds.length > 0) {
+            // Jika productionCosts tidak ikut dikirim dalam partial PUT, cegah
+            // ON DELETE CASCADE merusak totalAmount biaya produksi yang sebelumnya ter-split.
+            const affectedCosts =
+              !Array.isArray(productionCosts) &&
+              typeof tx.contributionProductionCost?.findMany === "function"
+                ? await tx.contributionProductionCost.findMany({
+                    where: {
+                      planId: id,
+                      costSplits: { some: { memberId: { in: removedIds } } },
+                    },
+                    select: { id: true },
+                  })
+                : [];
+
             await tx.contributionPlanMember.deleteMany({
               where: { planId: id, id: { in: removedIds } },
             });
+
+            if (affectedCosts.length > 0) {
+              const refreshedCosts = await tx.contributionProductionCost.findMany({
+                where: { id: { in: affectedCosts.map((c) => c.id) } },
+                include: { costSplits: { select: { amount: true } } },
+              });
+
+              for (const cost of refreshedCosts) {
+                const newTotal = cost.costSplits.reduce(
+                  (sum, s) => sum + Number(s.amount),
+                  0
+                );
+                await tx.contributionProductionCost.update({
+                  where: { id: cost.id },
+                  data: { totalAmount: BigInt(newTotal) },
+                });
+              }
+            }
           }
 
-          for (const entry of matchedPlans) {
+          const memberOps = matchedPlans.map((entry) => {
             const staff = staffById.get(entry.input.staffId)!;
             const teamRoleId = entry.input.teamRoleId ?? null;
             if (entry.existing) {
-              await tx.contributionPlanMember.update({
-                where: { id: entry.existing.id },
-                data: {
-                  staffId: staff.id,
-                  userId: staff.userId ?? null,
-                  teamRoleId,
-                },
-              });
-              validMemberIds.add(entry.existing.id);
-              memberIdMap.set(entry.existing.id, entry.existing.id);
-              if (entry.input.id) {
-                memberIdMap.set(entry.input.id, entry.existing.id);
-              }
-            } else {
+              const existingId = entry.existing.id;
+              return async () => {
+                await tx.contributionPlanMember.update({
+                  where: { id: existingId },
+                  data: {
+                    staffId: staff.id,
+                    userId: staff.userId ?? null,
+                    teamRoleId,
+                  },
+                });
+                validMemberIds.add(existingId);
+                memberIdMap.set(existingId, existingId);
+                if (entry.input.id) {
+                  memberIdMap.set(entry.input.id, existingId);
+                }
+              };
+            }
+            return async () => {
               const created = await tx.contributionPlanMember.create({
                 data: {
                   planId: id,
@@ -324,8 +384,9 @@ export const PUT = withAuth<{ id: string }>(
               if (entry.input.id) {
                 memberIdMap.set(entry.input.id, created.id);
               }
-            }
-          }
+            };
+          });
+          await Promise.all(memberOps.map((op) => op()));
         } else {
           for (const m of existing.members) {
             validMemberIds.add(m.id);
@@ -345,12 +406,7 @@ export const PUT = withAuth<{ id: string }>(
         };
 
         if (Array.isArray(tasks)) {
-          await tx.contributionTask.deleteMany({
-            where: { planId: id },
-          });
-
-          for (let idx = 0; idx < tasks.length; idx++) {
-            const t = tasks[idx]!;
+          const preparedTasks = tasks.map((t, idx) => {
             const isAllTeam = Boolean(t.isAllTeam);
             const resolvedAssignees = isAllTeam
               ? []
@@ -361,34 +417,49 @@ export const PUT = withAuth<{ id: string }>(
                     )
                   )
                 );
+            return {
+              orderNumber: t.orderNumber ?? idx + 1,
+              title: t.title,
+              weight: t.weight,
+              details: t.details ?? "",
+              isAllTeam,
+              notes: t.notes ?? "",
+              resolvedAssignees,
+            };
+          });
 
-            await tx.contributionTask.create({
-              data: {
-                planId: id,
-                orderNumber: t.orderNumber ?? idx + 1,
-                title: t.title,
-                weight: t.weight,
-                details: t.details ?? "",
-                isAllTeam,
-                notes: t.notes ?? "",
-                ...(resolvedAssignees.length > 0
-                  ? {
-                      taskAssignees: {
-                        create: resolvedAssignees.map((memberId) => ({ memberId })),
-                      },
-                    }
-                  : {}),
-              },
-            });
-          }
-        }
-
-        if (Array.isArray(productionCosts)) {
-          await tx.contributionProductionCost.deleteMany({
+          await tx.contributionTask.deleteMany({
             where: { planId: id },
           });
 
-          for (const c of productionCosts) {
+          await Promise.all(
+            preparedTasks.map((t) =>
+              tx.contributionTask.create({
+                data: {
+                  planId: id,
+                  orderNumber: t.orderNumber,
+                  title: t.title,
+                  weight: t.weight,
+                  details: t.details,
+                  isAllTeam: t.isAllTeam,
+                  notes: t.notes,
+                  ...(t.resolvedAssignees.length > 0
+                    ? {
+                        taskAssignees: {
+                          create: t.resolvedAssignees.map((memberId) => ({
+                            memberId,
+                          })),
+                        },
+                      }
+                    : {}),
+                },
+              })
+            )
+          );
+        }
+
+        if (Array.isArray(productionCosts)) {
+          const preparedCosts = productionCosts.map((c) => {
             const splits = c.splits ?? [];
             const computedTotal = splits.reduce((sum, s) => sum + s.amount, 0);
             const finalAmount =
@@ -402,23 +473,37 @@ export const PUT = withAuth<{ id: string }>(
               notes: s.notes ?? null,
             }));
 
-            await tx.contributionProductionCost.create({
-              data: {
-                planId: id,
-                notes: c.notes ?? "",
-                totalAmount: BigInt(finalAmount),
-                ...(resolvedSplits.length > 0
-                  ? {
-                      costSplits: {
-                        create: resolvedSplits,
-                      },
-                    }
-                  : {}),
-              },
-            });
-          }
+            return {
+              notes: c.notes ?? "",
+              finalAmount,
+              resolvedSplits,
+            };
+          });
+
+          await tx.contributionProductionCost.deleteMany({
+            where: { planId: id },
+          });
+
+          await Promise.all(
+            preparedCosts.map((c) =>
+              tx.contributionProductionCost.create({
+                data: {
+                  planId: id,
+                  notes: c.notes,
+                  totalAmount: BigInt(c.finalAmount),
+                  ...(c.resolvedSplits.length > 0
+                    ? {
+                        costSplits: {
+                          create: c.resolvedSplits,
+                        },
+                      }
+                    : {}),
+                },
+              })
+            )
+          );
         }
-      });
+      }, { maxWait: 10_000, timeout: 30_000 });
 
       const updated = await prisma.contributionPlan.findUnique({
         where: { id },
@@ -454,6 +539,7 @@ export const DELETE = withAuth<{ id: string }>(
   "contribution:delete",
   async (_req: NextRequest, { params }) => {
     const { id } = await params;
+    uuidSchema.parse(id);
 
     await prisma.contributionPlan.delete({
       where: { id },

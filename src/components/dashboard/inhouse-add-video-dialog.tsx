@@ -57,6 +57,7 @@ export function InhouseAddVideoDialog({
   const [loading, setLoading] = useState(false);
 
   function handleOpenChange(nextOpen: boolean) {
+    if (loading) return;
     setOpen(nextOpen);
     if (!nextOpen) {
       setForm(EMPTY);
@@ -269,7 +270,7 @@ export function InhouseAddVideoDialog({
             <Button
               type="button"
               variant="outline"
-              onClick={() => setOpen(false)}
+              onClick={() => handleOpenChange(false)}
               disabled={loading}
             >
               Batal

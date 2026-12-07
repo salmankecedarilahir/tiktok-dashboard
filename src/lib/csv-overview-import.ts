@@ -162,11 +162,25 @@ export function parseOverviewCsv(
     }
   }
 
-  // Year inference: walk backward dari last row (paling recent)
+  // Year inference: walk backward dari last row (paling recent).
+  // Jika baris terakhir jatuh setelah `endDate` pada tahun `endYear` (mis. impor data Desember
+  // dilakukan pada awal Januari), mundurkan tahun awal sebesar 1 tahun.
   const endYear = endDate.getUTCFullYear();
   const result: ParsedDailyRow[] = [];
 
   let currentYear = endYear;
+  const lastRow = rawRows[rawRows.length - 1];
+  if (lastRow) {
+    const endMidnightUtc = Date.UTC(
+      endYear,
+      endDate.getUTCMonth(),
+      endDate.getUTCDate()
+    );
+    const lastRowUtc = Date.UTC(endYear, lastRow.monthIdx, lastRow.day);
+    if (lastRowUtc > endMidnightUtc) {
+      currentYear = endYear - 1;
+    }
+  }
   let prevMonthIdx: number | null = null;
 
   for (let i = rawRows.length - 1; i >= 0; i--) {

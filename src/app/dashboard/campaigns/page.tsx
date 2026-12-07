@@ -211,7 +211,10 @@ export default function CampaignsPage() {
       )}
 
       {/* Modal Konfirmasi Hapus Campaign & Opsi Hapus Contribution Plan */}
-      <Dialog open={!!deleteTarget} onOpenChange={(open) => !open && setDeleteTarget(null)}>
+      <Dialog
+        open={!!deleteTarget}
+        onOpenChange={(open) => !open && !isDeleting && setDeleteTarget(null)}
+      >
         <DialogContent className="sm:max-w-[480px]">
           <DialogHeader>
             <DialogTitle>Hapus Campaign</DialogTitle>
@@ -224,7 +227,7 @@ export default function CampaignsPage() {
             </DialogDescription>
           </DialogHeader>
 
-          {deleteTarget && (
+          {deleteTarget?.contributionPlan && (
             <div className="rounded-lg border p-4 bg-muted/40 space-y-3 my-2">
               <label className="flex items-start gap-3 cursor-pointer">
                 <input
@@ -238,17 +241,11 @@ export default function CampaignsPage() {
                     Hapus juga Contribution Plan terkait
                   </div>
                   <p className="text-xs text-muted-foreground">
-                    {deleteTarget.contributionPlan ? (
-                      <>
-                        Plan:{" "}
-                        <span className="font-medium text-foreground">
-                          {deleteTarget.contributionPlan.title}
-                        </span>{" "}
-                        ({deleteTarget.contributionPlan.status})
-                      </>
-                    ) : (
-                      "Contribution Plan dengan nama brand & campaign ini (jika ada)"
-                    )}
+                    Plan:{" "}
+                    <span className="font-medium text-foreground">
+                      {deleteTarget.contributionPlan.title}
+                    </span>{" "}
+                    ({deleteTarget.contributionPlan.status})
                   </p>
                 </div>
               </label>

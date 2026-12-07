@@ -15,7 +15,7 @@ const MONTHS = [
   { value: 12, label: "Desember" },
 ];
 
-const YEARS = [2024, 2025, 2026, 2027];
+const BASE_MIN_YEAR = 2024;
 
 export function InhouseMonthSelector({
   month,
@@ -26,6 +26,12 @@ export function InhouseMonthSelector({
   year: number;
   onChange: (next: { month: number; year: number }) => void;
 }) {
+  const maxYear = Math.max(2027, year + 2);
+  const minYear = Math.min(BASE_MIN_YEAR, year - 1);
+  const YEARS = Array.from(
+    { length: maxYear - minYear + 1 },
+    (_, i) => minYear + i
+  );
   return (
     <div className="flex items-center gap-2">
       <select

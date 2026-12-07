@@ -98,6 +98,7 @@ const {
       deleteMany: vi.fn(),
       createMany: vi.fn(),
     },
+    $executeRaw: vi.fn(),
     $transaction: vi.fn(),
   },
   mockRunScrape: vi.fn(),
@@ -162,6 +163,7 @@ vi.mock("bcryptjs", () => ({
 }));
 
 import { GENERIC_SERVER_ERROR } from "@/lib/authz";
+import { clearAllLoginRateLimits } from "@/lib/login-rate-limit";
 import { POST as changePasswordPost } from "@/app/api/auth/change-password/route";
 import { GET as briefsGet, POST as briefsPost } from "@/app/api/briefs/route";
 import { GET as briefsStatsGet } from "@/app/api/briefs/stats/route";
@@ -228,8 +230,17 @@ function jsonReq(url: string, method: string, body: unknown): NextRequest {
   });
 }
 
+const VALID_BRIEF_ID = "44444444-4444-4444-8444-444444444444";
+const VALID_CAMPAIGN_ID = "55555555-5555-4555-8555-555555555555";
+const VALID_VIDEO_ID = "66666666-6666-4666-8666-666666666666";
+const VALID_INHOUSE_ID = "77777777-7777-4777-8777-777777777777";
+const VALID_WEEKLY_REPORT_ID = "88888888-8888-4888-8888-888888888888";
+const VALID_PLAN_ID = "99999999-9999-4999-8999-999999999999";
+
 function resetMocksForSuccess() {
   vi.clearAllMocks();
+  clearAllLoginRateLimits();
+  mockPrisma.$executeRaw.mockResolvedValue(1);
 
   mockPrisma.user.findUnique.mockResolvedValue({
     id: "11111111-1111-4111-8111-111111111111",
@@ -466,24 +477,24 @@ const ENDPOINTS: EndpointCase[] = [
   {
     name: "GET /api/briefs/[id]",
     call: () =>
-      briefByIdGet(new NextRequest("http://localhost/api/briefs/b1"), {
-        params: Promise.resolve({ id: "b1" }),
+      briefByIdGet(new NextRequest(`http://localhost/api/briefs/${VALID_BRIEF_ID}`), {
+        params: Promise.resolve({ id: VALID_BRIEF_ID }),
       }),
     allowed: { ADMIN: true, EDITOR: true, VIEWER: true },
   },
   {
     name: "PATCH /api/briefs/[id]",
     call: () =>
-      briefByIdPatch(jsonReq("http://localhost/api/briefs/b1", "PATCH", { brandName: "Acme 2" }), {
-        params: Promise.resolve({ id: "b1" }),
+      briefByIdPatch(jsonReq(`http://localhost/api/briefs/${VALID_BRIEF_ID}`, "PATCH", { brandName: "Acme 2" }), {
+        params: Promise.resolve({ id: VALID_BRIEF_ID }),
       }),
     allowed: { ADMIN: true, EDITOR: true, VIEWER: false },
   },
   {
     name: "DELETE /api/briefs/[id]",
     call: () =>
-      briefByIdDelete(new NextRequest("http://localhost/api/briefs/b1", { method: "DELETE" }), {
-        params: Promise.resolve({ id: "b1" }),
+      briefByIdDelete(new NextRequest(`http://localhost/api/briefs/${VALID_BRIEF_ID}`, { method: "DELETE" }), {
+        params: Promise.resolve({ id: VALID_BRIEF_ID }),
       }),
     allowed: { ADMIN: true, EDITOR: true, VIEWER: false },
   },
@@ -491,16 +502,16 @@ const ENDPOINTS: EndpointCase[] = [
     name: "POST /api/briefs/[id]/convert-to-campaign",
     call: () =>
       briefConvertPost(
-        new NextRequest("http://localhost/api/briefs/b1/convert-to-campaign", { method: "POST" }),
-        { params: Promise.resolve({ id: "b1" }) }
+        new NextRequest(`http://localhost/api/briefs/${VALID_BRIEF_ID}/convert-to-campaign`, { method: "POST" }),
+        { params: Promise.resolve({ id: VALID_BRIEF_ID }) }
       ),
     allowed: { ADMIN: true, EDITOR: true, VIEWER: false },
   },
   {
     name: "GET /api/briefs/[id]/proposal",
     call: () =>
-      briefProposalGet(new NextRequest("http://localhost/api/briefs/b1/proposal"), {
-        params: Promise.resolve({ id: "b1" }),
+      briefProposalGet(new NextRequest(`http://localhost/api/briefs/${VALID_BRIEF_ID}/proposal`), {
+        params: Promise.resolve({ id: VALID_BRIEF_ID }),
       }),
     allowed: { ADMIN: true, EDITOR: true, VIEWER: false },
   },
@@ -525,8 +536,8 @@ const ENDPOINTS: EndpointCase[] = [
   {
     name: "GET /api/campaigns/[id]",
     call: () =>
-      campaignByIdGet(new NextRequest("http://localhost/api/campaigns/c1"), {
-        params: Promise.resolve({ id: "c1" }),
+      campaignByIdGet(new NextRequest(`http://localhost/api/campaigns/${VALID_CAMPAIGN_ID}`), {
+        params: Promise.resolve({ id: VALID_CAMPAIGN_ID }),
       }),
     allowed: { ADMIN: true, EDITOR: true, VIEWER: true },
   },
@@ -534,16 +545,16 @@ const ENDPOINTS: EndpointCase[] = [
     name: "DELETE /api/campaigns/[id]",
     call: () =>
       campaignByIdDelete(
-        new NextRequest("http://localhost/api/campaigns/c1", { method: "DELETE" }),
-        { params: Promise.resolve({ id: "c1" }) }
+        new NextRequest(`http://localhost/api/campaigns/${VALID_CAMPAIGN_ID}`, { method: "DELETE" }),
+        { params: Promise.resolve({ id: VALID_CAMPAIGN_ID }) }
       ),
     allowed: { ADMIN: true, EDITOR: true, VIEWER: false },
   },
   {
     name: "GET /api/campaigns/[id]/report",
     call: () =>
-      campaignReportGet(new NextRequest("http://localhost/api/campaigns/c1/report"), {
-        params: Promise.resolve({ id: "c1" }),
+      campaignReportGet(new NextRequest(`http://localhost/api/campaigns/${VALID_CAMPAIGN_ID}/report`), {
+        params: Promise.resolve({ id: VALID_CAMPAIGN_ID }),
       }),
     allowed: { ADMIN: true, EDITOR: true, VIEWER: false },
   },
@@ -551,7 +562,7 @@ const ENDPOINTS: EndpointCase[] = [
     name: "POST /api/campaigns/[id]/videos",
     call: () =>
       campaignVideosPost(
-        jsonReq("http://localhost/api/campaigns/c1/videos", "POST", {
+        jsonReq(`http://localhost/api/campaigns/${VALID_CAMPAIGN_ID}/videos`, "POST", {
           videoTitle: "Vid 1",
           postedAt: "2026-05-01",
           views: 100,
@@ -559,7 +570,7 @@ const ENDPOINTS: EndpointCase[] = [
           comments: 1,
           shares: 1,
         }),
-        { params: Promise.resolve({ id: "c1" }) }
+        { params: Promise.resolve({ id: VALID_CAMPAIGN_ID }) }
       ),
     allowed: { ADMIN: true, EDITOR: true, VIEWER: false },
   },
@@ -567,8 +578,8 @@ const ENDPOINTS: EndpointCase[] = [
     name: "DELETE /api/campaign-videos/[videoId]",
     call: () =>
       campaignVideoDelete(
-        new NextRequest("http://localhost/api/campaign-videos/v1", { method: "DELETE" }),
-        { params: Promise.resolve({ videoId: "v1" }) }
+        new NextRequest(`http://localhost/api/campaign-videos/${VALID_VIDEO_ID}`, { method: "DELETE" }),
+        { params: Promise.resolve({ videoId: VALID_VIDEO_ID }) }
       ),
     allowed: { ADMIN: true, EDITOR: true, VIEWER: false },
   },
@@ -626,16 +637,16 @@ const ENDPOINTS: EndpointCase[] = [
   {
     name: "PATCH /api/inhouse/[id]",
     call: () =>
-      inhouseByIdPatch(jsonReq("http://localhost/api/inhouse/ih1", "PATCH", { views: 200 }), {
-        params: Promise.resolve({ id: "ih1" }),
+      inhouseByIdPatch(jsonReq(`http://localhost/api/inhouse/${VALID_INHOUSE_ID}`, "PATCH", { views: 200 }), {
+        params: Promise.resolve({ id: VALID_INHOUSE_ID }),
       }),
     allowed: { ADMIN: true, EDITOR: true, VIEWER: false },
   },
   {
     name: "DELETE /api/inhouse/[id]",
     call: () =>
-      inhouseByIdDelete(new NextRequest("http://localhost/api/inhouse/ih1", { method: "DELETE" }), {
-        params: Promise.resolve({ id: "ih1" }),
+      inhouseByIdDelete(new NextRequest(`http://localhost/api/inhouse/${VALID_INHOUSE_ID}`, { method: "DELETE" }), {
+        params: Promise.resolve({ id: VALID_INHOUSE_ID }),
       }),
     allowed: { ADMIN: true, EDITOR: true, VIEWER: false },
   },
@@ -643,10 +654,10 @@ const ENDPOINTS: EndpointCase[] = [
     name: "PATCH /api/inhouse/weekly-report/[weeklyReportId]",
     call: () =>
       weeklyReportPatch(
-        jsonReq("http://localhost/api/inhouse/weekly-report/wr1", "PATCH", {
+        jsonReq(`http://localhost/api/inhouse/weekly-report/${VALID_WEEKLY_REPORT_ID}`, "PATCH", {
           weekSummary: "Good week",
         }),
-        { params: Promise.resolve({ weeklyReportId: "wr1" }) }
+        { params: Promise.resolve({ weeklyReportId: VALID_WEEKLY_REPORT_ID }) }
       ),
     allowed: { ADMIN: true, EDITOR: true, VIEWER: false },
   },
@@ -654,8 +665,8 @@ const ENDPOINTS: EndpointCase[] = [
     name: "GET /api/inhouse/weekly-report/[weeklyReportId]/pdf",
     call: () =>
       weeklyReportPdfGet(
-        new NextRequest("http://localhost/api/inhouse/weekly-report/wr1/pdf"),
-        { params: Promise.resolve({ weeklyReportId: "wr1" }) }
+        new NextRequest(`http://localhost/api/inhouse/weekly-report/${VALID_WEEKLY_REPORT_ID}/pdf`),
+        { params: Promise.resolve({ weeklyReportId: VALID_WEEKLY_REPORT_ID }) }
       ),
     allowed: { ADMIN: true, EDITOR: true, VIEWER: true },
   },
@@ -675,8 +686,8 @@ const ENDPOINTS: EndpointCase[] = [
   {
     name: "GET /api/inhouse/contributions/[id]",
     call: () =>
-      contributionByIdGet(new NextRequest("http://localhost/api/inhouse/contributions/cp1"), {
-        params: Promise.resolve({ id: "cp1" }),
+      contributionByIdGet(new NextRequest(`http://localhost/api/inhouse/contributions/${VALID_PLAN_ID}`), {
+        params: Promise.resolve({ id: VALID_PLAN_ID }),
       }),
     allowed: { ADMIN: true, EDITOR: true, VIEWER: true },
   },
@@ -684,8 +695,8 @@ const ENDPOINTS: EndpointCase[] = [
     name: "PUT /api/inhouse/contributions/[id]",
     call: () =>
       contributionByIdPut(
-        jsonReq("http://localhost/api/inhouse/contributions/cp1", "PUT", { title: "Plan B" }),
-        { params: Promise.resolve({ id: "cp1" }) }
+        jsonReq(`http://localhost/api/inhouse/contributions/${VALID_PLAN_ID}`, "PUT", { title: "Plan B" }),
+        { params: Promise.resolve({ id: VALID_PLAN_ID }) }
       ),
     allowed: { ADMIN: true, EDITOR: true, VIEWER: false },
   },
@@ -693,16 +704,16 @@ const ENDPOINTS: EndpointCase[] = [
     name: "DELETE /api/inhouse/contributions/[id]",
     call: () =>
       contributionByIdDelete(
-        new NextRequest("http://localhost/api/inhouse/contributions/cp1", { method: "DELETE" }),
-        { params: Promise.resolve({ id: "cp1" }) }
+        new NextRequest(`http://localhost/api/inhouse/contributions/${VALID_PLAN_ID}`, { method: "DELETE" }),
+        { params: Promise.resolve({ id: VALID_PLAN_ID }) }
       ),
     allowed: { ADMIN: true, EDITOR: true, VIEWER: false },
   },
   {
     name: "GET /api/inhouse/contributions/[id]/pdf",
     call: () =>
-      contributionPdfGet(new NextRequest("http://localhost/api/inhouse/contributions/cp1/pdf"), {
-        params: Promise.resolve({ id: "cp1" }),
+      contributionPdfGet(new NextRequest(`http://localhost/api/inhouse/contributions/${VALID_PLAN_ID}/pdf`), {
+        params: Promise.resolve({ id: VALID_PLAN_ID }),
       }),
     allowed: { ADMIN: true, EDITOR: true, VIEWER: false },
   },
@@ -818,7 +829,7 @@ describe("API special behaviors & regressions", () => {
 
   it("GET /api/inhouse/weekly-report/[id]/pdf does not update DB for VIEWER, but updates for EDITOR", async () => {
     const reportRow = {
-      id: "wr-1",
+      id: VALID_WEEKLY_REPORT_ID,
       weekNumber: 1,
       month: 5,
       year: 2026,
@@ -829,16 +840,16 @@ describe("API special behaviors & regressions", () => {
 
     mockAuth.mockResolvedValue(makeSession("VIEWER"));
     const viewerRes = await weeklyReportPdfGet(
-      new NextRequest("http://localhost/api/inhouse/weekly-report/wr-1/pdf"),
-      { params: Promise.resolve({ weeklyReportId: "wr-1" }) }
+      new NextRequest(`http://localhost/api/inhouse/weekly-report/${VALID_WEEKLY_REPORT_ID}/pdf`),
+      { params: Promise.resolve({ weeklyReportId: VALID_WEEKLY_REPORT_ID }) }
     );
     expect(viewerRes.status).toBe(200);
     expect(mockPrisma.inhouseWeeklyReport.update).not.toHaveBeenCalled();
 
     mockAuth.mockResolvedValue(makeSession("EDITOR"));
     const editorRes = await weeklyReportPdfGet(
-      new NextRequest("http://localhost/api/inhouse/weekly-report/wr-1/pdf"),
-      { params: Promise.resolve({ weeklyReportId: "wr-1" }) }
+      new NextRequest(`http://localhost/api/inhouse/weekly-report/${VALID_WEEKLY_REPORT_ID}/pdf`),
+      { params: Promise.resolve({ weeklyReportId: VALID_WEEKLY_REPORT_ID }) }
     );
     expect(editorRes.status).toBe(200);
     expect(mockPrisma.inhouseWeeklyReport.update).toHaveBeenCalledTimes(1);
@@ -854,8 +865,8 @@ describe("API special behaviors & regressions", () => {
     );
 
     const res = await inhouseByIdDelete(
-      new NextRequest("http://localhost/api/inhouse/missing", { method: "DELETE" }),
-      { params: Promise.resolve({ id: "missing" }) }
+      new NextRequest(`http://localhost/api/inhouse/${VALID_INHOUSE_ID}`, { method: "DELETE" }),
+      { params: Promise.resolve({ id: VALID_INHOUSE_ID }) }
     );
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ success: true, alreadyDeleted: true });

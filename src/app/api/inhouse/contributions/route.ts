@@ -24,6 +24,7 @@ import {
   resolveActiveTeamRoleList,
   uuidSchema,
 } from "@/lib/master-data-server";
+import { MAX_PG_INT4 } from "@/lib/validation";
 
 const log = createLogger({ module: "api/inhouse/contributions" });
 
@@ -67,6 +68,7 @@ const taskSchema = z.object({
     .number()
     .int("Urutan task harus bilangan bulat")
     .min(1, "Urutan task minimal 1")
+    .max(MAX_PG_INT4, "Urutan task melebihi batas maksimum")
     .optional(),
   title: z.string().trim().min(1, "Judul task wajib diisi").max(200),
   weight: z
@@ -80,19 +82,27 @@ const taskSchema = z.object({
   notes: z.string().max(2000).nullable().optional(),
 });
 
-const postContributionSchema = z.object({
-  title: z.string().trim().min(1, "Judul plan wajib diisi").max(200).default("Contribution Plan CAU"),
-  brandId: optionalNullableUuidSchema.default(null),
-  totalAmount: nonNegativeIntSchema.default(1000000),
-  objective: z.string().max(5000).nullable().default(DEFAULT_OBJECTIVE),
-  planType: z.string().max(500).nullable().default(DEFAULT_PLAN_TYPE),
-  howTo: z.string().max(2000).nullable().default(DEFAULT_HOW_TO),
-  notes: z.string().max(5000).nullable().default(null),
-  date: validDateSchema.default(() => new Date()),
-  useDefaultTemplate: z.boolean().default(true),
-  customMembers: z.array(memberSchema).default([]),
-  customTasks: z.array(taskSchema).default([]),
-});
+const postContributionSchema = z
+  .object({
+    title: z.string().trim().min(1, "Judul plan wajib diisi").max(200).default("Contribution Plan CAU"),
+    brandId: optionalNullableUuidSchema.default(null),
+    totalAmount: nonNegativeIntSchema.default(1000000),
+    objective: z.string().max(5000).nullable().default(DEFAULT_OBJECTIVE),
+    planType: z.string().max(500).nullable().default(DEFAULT_PLAN_TYPE),
+    howTo: z.string().max(2000).nullable().default(DEFAULT_HOW_TO),
+    notes: z.string().max(5000).nullable().default(null),
+    date: validDateSchema.default(() => new Date()),
+    useDefaultTemplate: z.boolean().default(true),
+    customMembers: z.array(memberSchema).default([]),
+    customTasks: z.array(taskSchema).default([]),
+  })
+  .refine(
+    (d) => d.customTasks.reduce((sum, t) => sum + t.weight, 0) <= 100.0001,
+    {
+      message: "Total bobot seluruh task tidak boleh melebihi 100%",
+      path: ["customTasks"],
+    }
+  );
 
 export const GET = withAuth(
   "contribution:read",
@@ -149,11 +159,18 @@ export const POST = withAuth(
 
       if (customMembers.length > 0) {
         const seenStaff = new Set<string>();
+        const seenMemberIds = new Set<string>();
         for (const m of customMembers) {
           if (seenStaff.has(m.staffId)) {
             throw new MasterDataError(400, "Staf tidak boleh duplikat dalam satu contribution plan");
           }
           seenStaff.add(m.staffId);
+          if (m.id) {
+            if (seenMemberIds.has(m.id)) {
+              throw new MasterDataError(400, "ID kontributor tidak boleh duplikat");
+            }
+            seenMemberIds.add(m.id);
+          }
         }
 
         const staffList = await resolveActiveStaffList(
@@ -209,29 +226,24 @@ export const POST = withAuth(
           },
         });
 
-        const createdMemberRows: Array<{
-          id: string;
-          clientKey?: string;
-          staffId: string;
-          teamRoleName: string | null;
-        }> = [];
-
-        for (const m of resolvedMembers) {
-          const createdMember = await tx.contributionPlanMember.create({
-            data: {
-              planId: createdPlan.id,
+        const createdMemberRows = await Promise.all(
+          resolvedMembers.map(async (m) => {
+            const createdMember = await tx.contributionPlanMember.create({
+              data: {
+                planId: createdPlan.id,
+                staffId: m.staffId,
+                userId: m.userId,
+                teamRoleId: m.teamRoleId,
+              },
+            });
+            return {
+              id: createdMember.id,
+              clientKey: m.clientKey,
               staffId: m.staffId,
-              userId: m.userId,
-              teamRoleId: m.teamRoleId,
-            },
-          });
-          createdMemberRows.push({
-            id: createdMember.id,
-            clientKey: m.clientKey,
-            staffId: m.staffId,
-            teamRoleName: m.teamRoleName,
-          });
-        }
+              teamRoleName: m.teamRoleName,
+            };
+          })
+        );
 
         const memberIdByKey = new Map<string, string>();
         for (const cm of createdMemberRows) {
@@ -240,8 +252,7 @@ export const POST = withAuth(
         }
 
         if (customTasks.length > 0) {
-          for (let idx = 0; idx < customTasks.length; idx++) {
-            const t = customTasks[idx]!;
+          const taskPayloads = customTasks.map((t, idx) => {
             const isAllTeam = Boolean(t.isAllTeam);
             const mappedAssigneeIds: string[] = [];
             if (!isAllTeam) {
@@ -256,55 +267,58 @@ export const POST = withAuth(
                 mappedAssigneeIds.push(resolvedId);
               }
             }
+            return {
+              planId: createdPlan.id,
+              orderNumber: t.orderNumber ?? idx + 1,
+              title: t.title,
+              weight: t.weight,
+              details: t.details ?? "",
+              isAllTeam,
+              notes: t.notes ?? "",
+              ...(mappedAssigneeIds.length > 0
+                ? {
+                    taskAssignees: {
+                      create: mappedAssigneeIds.map((memberId) => ({ memberId })),
+                    },
+                  }
+                : {}),
+            };
+          });
 
-            await tx.contributionTask.create({
-              data: {
-                planId: createdPlan.id,
-                orderNumber: t.orderNumber ?? idx + 1,
-                title: t.title,
-                weight: t.weight,
-                details: t.details ?? "",
-                isAllTeam,
-                notes: t.notes ?? "",
-                ...(mappedAssigneeIds.length > 0
-                  ? {
-                      taskAssignees: {
-                        create: mappedAssigneeIds.map((memberId) => ({ memberId })),
-                      },
-                    }
-                  : {}),
-              },
-            });
-          }
+          await Promise.all(
+            taskPayloads.map((data) => tx.contributionTask.create({ data }))
+          );
         } else if (useDefaultTemplate) {
-          for (const t of DEFAULT_CONTRIBUTION_TASKS) {
-            const assigneeIds = resolveDefaultTaskAssigneeMemberIds(t, createdMemberRows);
-            await tx.contributionTask.create({
-              data: {
-                planId: createdPlan.id,
-                orderNumber: t.orderNumber,
-                title: t.title,
-                weight: t.weight,
-                details: t.details,
-                isAllTeam: t.isAllTeam,
-                notes: t.notes ?? "",
-                ...(assigneeIds.length > 0
-                  ? {
-                      taskAssignees: {
-                        create: assigneeIds.map((memberId) => ({ memberId })),
-                      },
-                    }
-                  : {}),
-              },
-            });
-          }
+          await Promise.all(
+            DEFAULT_CONTRIBUTION_TASKS.map((t) => {
+              const assigneeIds = resolveDefaultTaskAssigneeMemberIds(t, createdMemberRows);
+              return tx.contributionTask.create({
+                data: {
+                  planId: createdPlan.id,
+                  orderNumber: t.orderNumber,
+                  title: t.title,
+                  weight: t.weight,
+                  details: t.details,
+                  isAllTeam: t.isAllTeam,
+                  notes: t.notes ?? "",
+                  ...(assigneeIds.length > 0
+                    ? {
+                        taskAssignees: {
+                          create: assigneeIds.map((memberId) => ({ memberId })),
+                        },
+                      }
+                    : {}),
+                },
+              });
+            })
+          );
         }
 
         return tx.contributionPlan.findUniqueOrThrow({
           where: { id: createdPlan.id },
           include: CONTRIBUTION_PLAN_INCLUDE,
         });
-      });
+      }, { maxWait: 10_000, timeout: 30_000 });
 
       const serialized = serializeContributionPlan(plan);
       log.info({ planId: plan.id, title: plan.title }, "Created contribution plan");

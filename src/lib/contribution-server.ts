@@ -6,7 +6,6 @@ import {
   DEFAULT_OBJECTIVE,
   DEFAULT_PLAN_TYPE,
   DEFAULT_HOW_TO,
-  resolveDefaultTaskAssigneeMemberIds,
   type ContributionCalculationResult,
   type ProductionCostItem,
 } from "@/lib/contribution-template";
@@ -290,6 +289,8 @@ export async function createDraftContributionPlanForCampaign({
       : "Contribution Plan CAU";
 
   // 2. Buat draft Contribution Plan beserta anggota (FK ke Staff, teamRoleId null)
+  // dan 13 tahapan standar dalam 1 nested write (menghindari 13+ sequential round-trip
+  // yang memicu timeout interactive transaction 5 detik Prisma pada latency cloud).
   const plan = await db.contributionPlan.create({
     data: {
       campaignId,
@@ -309,6 +310,16 @@ export async function createDraftContributionPlanForCampaign({
           teamRoleId: null,
         })),
       },
+      tasks: {
+        create: DEFAULT_CONTRIBUTION_TASKS.map((t) => ({
+          orderNumber: t.orderNumber,
+          title: t.title,
+          weight: t.weight,
+          details: t.details,
+          isAllTeam: t.isAllTeam,
+          notes: t.notes ?? "",
+        })),
+      },
     },
     include: {
       members: {
@@ -319,34 +330,6 @@ export async function createDraftContributionPlanForCampaign({
       },
     },
   });
-
-  // 3. Buat 13 tahapan standar dengan penugasan berbasis TeamRole (bukan nama hardcoded)
-  const memberSnapshots = (plan.members ?? []).map((m) => ({
-    id: m.id,
-    teamRoleName: m.teamRole?.name ?? null,
-  }));
-
-  for (const t of DEFAULT_CONTRIBUTION_TASKS) {
-    const assigneeMemberIds = resolveDefaultTaskAssigneeMemberIds(t, memberSnapshots);
-    await db.contributionTask.create({
-      data: {
-        planId: plan.id,
-        orderNumber: t.orderNumber,
-        title: t.title,
-        weight: t.weight,
-        details: t.details,
-        isAllTeam: t.isAllTeam,
-        notes: t.notes ?? "",
-        ...(assigneeMemberIds.length > 0
-          ? {
-              taskAssignees: {
-                create: assigneeMemberIds.map((memberId) => ({ memberId })),
-              },
-            }
-          : {}),
-      },
-    });
-  }
 
   return plan;
 }

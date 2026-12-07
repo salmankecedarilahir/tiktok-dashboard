@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { createLogger } from "@/lib/logger";
 import { withAuth } from "@/lib/authz";
 import { redactCampaignContributionPlan } from "@/lib/redact";
+import { uuidSchema } from "@/lib/master-data-server";
 
 const log = createLogger({ module: "api/campaigns/[id]" });
 
@@ -11,6 +12,7 @@ export const GET = withAuth<{ id: string }>(
   "campaign:read",
   async (_req: NextRequest, { session, params }) => {
     const { id } = await params;
+    uuidSchema.parse(id);
 
     const campaign = await prisma.campaign.findUnique({
       where: { id },
@@ -92,6 +94,7 @@ export const DELETE = withAuth<{ id: string }>(
   "campaign:delete",
   async (req: NextRequest, { params }) => {
     const { id } = await params;
+    uuidSchema.parse(id);
 
     const shouldDeletePlan = req.nextUrl.searchParams.get("deleteContributionPlan") === "true";
 

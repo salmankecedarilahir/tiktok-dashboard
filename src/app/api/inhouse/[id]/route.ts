@@ -5,7 +5,9 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { createLogger } from "@/lib/logger";
 import { withAuth } from "@/lib/authz";
+import { uuidSchema } from "@/lib/master-data-server";
 import { calculateEngagement } from "@/lib/utils";
+import { optionalIsoDateOrDatetimeSchema } from "@/lib/validation";
 
 const log = createLogger({ module: "api/inhouse/[id]" });
 
@@ -16,18 +18,14 @@ const patchSchema = z.object({
   shares: z.coerce.number().int().min(0).optional(),
   caption: z.string().max(2000).nullable().optional(),
   evaluation: z.string().max(5000).nullable().optional(),
-  postedAt: z
-    .string()
-    .datetime()
-    .or(z.string().regex(/^\d{4}-\d{2}-\d{2}$/))
-    .nullable()
-    .optional(),
+  postedAt: optionalIsoDateOrDatetimeSchema,
 });
 
 export const PATCH = withAuth<{ id: string }>(
   "inhouse:write",
   async (req: NextRequest, { params }) => {
     const { id } = await params;
+    uuidSchema.parse(id);
     const body = await req.json();
     const parsed = patchSchema.parse(body);
 
@@ -84,6 +82,7 @@ export const DELETE = withAuth<{ id: string }>(
   "inhouse:delete",
   async (_req: NextRequest, { params }) => {
     const { id } = await params;
+    uuidSchema.parse(id);
     try {
       await prisma.inhouseVideo.delete({ where: { id } });
       log.info({ id }, "Deleted inhouse video");

@@ -27,6 +27,7 @@ const {
       create: vi.fn(),
       update: vi.fn(),
     },
+    $executeRaw: vi.fn(),
     $transaction: vi.fn(),
   },
   mockBcryptCompare: vi.fn(),
@@ -149,10 +150,11 @@ describe("Session revocation & Edge-safe auth callbacks (#17)", () => {
       fetchUser,
     });
     expect(fetchUser).not.toHaveBeenCalled();
-    expect(withinWindow.revoked).toBe(false);
-    expect(withinWindow.id).toBe(USER_ID_EDITOR);
+    expect(withinWindow).not.toBeNull();
+    expect(withinWindow?.revoked).toBe(false);
+    expect(withinWindow?.id).toBe(USER_ID_EDITOR);
 
-    // Admin deactivates user -> after 60s interval, token is revoked (NOT 7 days!)
+    // Admin deactivates user -> after 60s interval, jwt callback returns null so NextAuth wipes session & cookie
     fetchUser.mockResolvedValueOnce({ ...baseUser, isActive: false, tokenVersion: 2 });
     const afterInterval = await revalidateJwtToken({
       token: initialToken,
@@ -160,31 +162,41 @@ describe("Session revocation & Edge-safe auth callbacks (#17)", () => {
       fetchUser,
     });
     expect(fetchUser).toHaveBeenCalledTimes(1);
-    expect(afterInterval.revoked).toBe(true);
-    expect(afterInterval.id).toBeUndefined();
-    expect(afterInterval.role).toBeUndefined();
+    expect(afterInterval).toBeNull();
 
-    // Session callback turns revoked token into unauthenticated session (no `user`)
+    // Defense in depth: session callback explicitly sets `user: undefined` for revoked/incomplete tokens
+    // even when NextAuth v5 wraps it with `{ user: fallbackUser, ...sessionOut }`
+    const legacyRevokedToken: JWT = {
+      revoked: true,
+      id: undefined,
+      role: undefined,
+    };
     const sessionOut = await authConfig.callbacks.session!({
       session: {
         user: { id: "", role: "EDITOR", name: "Juan", email: "juan@cautools.com" },
         expires: "2099-01-01",
       },
-      token: afterInterval,
+      token: legacyRevokedToken,
       user: undefined as never,
       newSession: undefined,
       trigger: "getSession",
     } as never);
+    expect("user" in (sessionOut as object)).toBe(true);
     expect((sessionOut as { user?: unknown }).user).toBeUndefined();
+    const mergedLikeNextAuthV5 = {
+      user: { id: USER_ID_EDITOR, role: "EDITOR" },
+      ...(sessionOut as object),
+    };
+    expect(mergedLikeNextAuthV5.user).toBeUndefined();
 
-    // Subsequent call on already-revoked token never hits DB again
+    // Subsequent call on an already-revoked token returns null without hitting DB again
     const subsequent = await revalidateJwtToken({
-      token: afterInterval,
+      token: legacyRevokedToken,
       now: t0 + SESSION_REVALIDATION_INTERVAL_MS * 2,
       fetchUser,
     });
     expect(fetchUser).toHaveBeenCalledTimes(1);
-    expect(subsequent.revoked).toBe(true);
+    expect(subsequent).toBeNull();
   });
 
   it("revokes active session when role changes (tokenVersion bumped) and refreshes when valid", async () => {
@@ -209,9 +221,10 @@ describe("Session revocation & Edge-safe auth callbacks (#17)", () => {
       now: t0 + 5_000,
       fetchUser,
     });
-    expect(refreshed.revoked).toBe(false);
-    expect(refreshed.mustChangePassword).toBe(false);
-    expect(refreshed.validatedAt).toBe(t0 + 5_000);
+    expect(refreshed).not.toBeNull();
+    expect(refreshed?.revoked).toBe(false);
+    expect(refreshed?.mustChangePassword).toBe(false);
+    expect(refreshed?.validatedAt).toBe(t0 + 5_000);
 
     // Role changed from EDITOR -> VIEWER (bumps tokenVersion 1 -> 2)
     fetchUser.mockResolvedValueOnce({
@@ -220,13 +233,11 @@ describe("Session revocation & Edge-safe auth callbacks (#17)", () => {
       tokenVersion: 2,
     });
     const revokedOnRoleChange = await revalidateJwtToken({
-      token: refreshed,
+      token: refreshed!,
       now: t0 + 5_000 + SESSION_REVALIDATION_INTERVAL_MS,
       fetchUser,
     });
-    expect(revokedOnRoleChange.revoked).toBe(true);
-    expect(revokedOnRoleChange.id).toBeUndefined();
-    expect(revokedOnRoleChange.role).toBeUndefined();
+    expect(revokedOnRoleChange).toBeNull();
   });
 });
 
@@ -255,8 +266,9 @@ describe("Inactive user login rejection (#17)", () => {
     });
 
     expect(result).toBeNull();
-    // Should reject BEFORE bcrypt compare
-    expect(mockBcryptCompare).not.toHaveBeenCalled();
+    // Runs constant-time dummy bcrypt compare (never against user's real hash) to prevent account enumeration
+    expect(mockBcryptCompare).toHaveBeenCalledTimes(1);
+    expect(mockBcryptCompare).not.toHaveBeenCalledWith("valid-password", "valid-hash");
   });
 
   it("allows login for active user and propagates tokenVersion", async () => {
@@ -294,6 +306,7 @@ describe("Admin User Management API & Last-Active-ADMIN guard (#17)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockBcryptHash.mockResolvedValue("hashed-new-pw");
+    mockPrisma.$executeRaw.mockResolvedValue(1);
     mockPrisma.$transaction.mockImplementation(
       async (fn: (tx: typeof mockPrisma) => unknown) => fn(mockPrisma)
     );

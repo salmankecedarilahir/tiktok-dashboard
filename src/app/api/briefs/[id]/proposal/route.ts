@@ -4,7 +4,7 @@ import { renderToStream } from "@react-pdf/renderer";
 import { prisma } from "@/lib/prisma";
 import { createLogger } from "@/lib/logger";
 import { withAuth } from "@/lib/authz";
-import { formatBrandContactDisplay } from "@/lib/master-data-server";
+import { formatBrandContactDisplay, uuidSchema } from "@/lib/master-data-server";
 import { ProposalReportPDF, ProposalReportData } from "@/components/pdf/ProposalReport";
 
 const log = createLogger({ module: "api/briefs/[id]/proposal" });
@@ -13,6 +13,7 @@ export const GET = withAuth<{ id: string }>(
   "brief:write",
   async (_req: NextRequest, { params }) => {
     const { id } = await params;
+    uuidSchema.parse(id);
 
     const brief = await prisma.brief.findUnique({
       where: { id },
@@ -42,8 +43,11 @@ export const GET = withAuth<{ id: string }>(
       orderBy: { updatedAt: "desc" },
     });
 
-    // Fetch daily metrics aggregate
+    // Fetch daily metrics aggregate (terbatas 365 hari terakhir)
+    const cutoff365d = new Date();
+    cutoff365d.setDate(cutoff365d.getDate() - 365);
     const dailyMetrics = await prisma.dailyMetric.findMany({
+      where: { date: { gte: cutoff365d } },
       orderBy: { date: "asc" },
     });
 
@@ -138,6 +142,7 @@ export const GET = withAuth<{ id: string }>(
       headers: {
         "Content-Type": "application/pdf",
         "Content-Disposition": 'attachment; filename="' + filename + '"',
+        "Cache-Control": "private, no-store",
       },
     });
   },

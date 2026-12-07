@@ -16,7 +16,7 @@ export async function requirePagePermission(
   redirectTo = "/dashboard"
 ): Promise<Session> {
   const session = await auth();
-  if (!session?.user) {
+  if (!session?.user?.id || !session.user.role) {
     redirect("/login");
   }
   if (!can(session.user.role, permission)) {

@@ -46,12 +46,21 @@ const DEFAULT_CONFIG: ChannelConfig = {
 export default function ChannelConfigPage() {
   const [config, setConfig] = useState<ChannelConfig>(DEFAULT_CONFIG);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
+    let active = true;
     fetch("/api/channel-config")
-      .then((r) => r.json())
+      .then(async (r) => {
+        const data = await r.json().catch(() => ({}));
+        if (!r.ok) {
+          throw new Error(data.error || "Gagal memuat channel config");
+        }
+        return data;
+      })
       .then((data) => {
+        if (!active) return;
         if (data.config) {
           setConfig({
             channelName: data.config.channelName,
@@ -69,10 +78,20 @@ export default function ChannelConfigPage() {
         }
         setLoading(false);
       })
-      .catch(() => setLoading(false));
+      .catch((err) => {
+        if (!active) return;
+        setLoadError(
+          err instanceof Error ? err.message : "Gagal memuat channel config"
+        );
+        setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
   }, []);
 
   async function handleSave() {
+    if (loadError) return;
     setSaving(true);
     try {
       const res = await fetch("/api/channel-config", {
@@ -80,7 +99,7 @@ export default function ChannelConfigPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(config),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || "Save failed");
       toast.success("Channel config saved");
     } catch (err) {
@@ -281,7 +300,11 @@ export default function ChannelConfigPage() {
               <div className="mt-1 flex gap-2 items-center">
                 <input
                   type="color"
-                  value={config.brandColor}
+                  value={
+                    /^#[0-9A-Fa-f]{6}$/.test(config.brandColor)
+                      ? config.brandColor
+                      : "#DC2626"
+                  }
                   onChange={(e) => updateField("brandColor", e.target.value)}
                   className="h-10 w-20 rounded cursor-pointer border"
                 />
@@ -297,8 +320,15 @@ export default function ChannelConfigPage() {
           </CardContent>
         </Card>
 
+        {loadError && (
+          <div className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+            {loadError}. Muat ulang halaman sebelum menyimpan agar konfigurasi
+            tersimpan tidak tertimpa nilai default.
+          </div>
+        )}
+
         {/* Save Button */}
-        <Button onClick={handleSave} disabled={saving} className="w-full" size="lg">
+        <Button onClick={handleSave} disabled={saving || !!loadError} className="w-full" size="lg">
           <Save className="mr-2 h-4 w-4" />
           {saving ? "Saving..." : "Save Channel Config"}
         </Button>

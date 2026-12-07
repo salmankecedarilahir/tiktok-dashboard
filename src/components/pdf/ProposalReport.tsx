@@ -663,7 +663,7 @@ export function ProposalReportPDF({ data }: { data: ProposalReportData }) {
             <Text style={styles.infoLabel}>Duration</Text>
             <Text style={styles.infoValue}>{duration}</Text>
           </View>
-          {data.viewsGuarantee && (
+          {data.viewsGuarantee !== null && data.viewsGuarantee > 0 && (
             <View style={styles.infoRow}>
               <Text style={styles.infoLabel}>Views Target</Text>
               <Text style={styles.infoValue}>

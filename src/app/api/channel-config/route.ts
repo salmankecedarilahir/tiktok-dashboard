@@ -4,6 +4,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { createLogger } from "@/lib/logger";
 import { withAuth } from "@/lib/authz";
+import { MAX_PG_INT4 } from "@/lib/validation";
 
 const log = createLogger({ module: "api/channel-config" });
 
@@ -15,7 +16,7 @@ const locationSchema = z.object({
 const configSchema = z.object({
   channelName: z.string().min(1).max(100),
   channelHandle: z.string().min(1).max(100),
-  totalFollowers: z.coerce.number().int().nonnegative().default(0),
+  totalFollowers: z.coerce.number().int().nonnegative().max(MAX_PG_INT4).default(0),
   femalePercent: z.coerce.number().min(0).max(100).default(0),
   malePercent: z.coerce.number().min(0).max(100).default(0),
   age18_24Percent: z.coerce.number().min(0).max(100).default(0),

@@ -101,6 +101,7 @@ export function ContributionEditorClient({ planId }: { planId: string }) {
   const canReadSensitive = usePermission("contribution:readSensitive");
   const [teamRoles, setTeamRoles] = useState<TeamRoleOption[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [exportingPdf, setExportingPdf] = useState(false);
 
@@ -178,17 +179,18 @@ export function ContributionEditorClient({ planId }: { planId: string }) {
 
   const loadData = useCallback(async () => {
     setLoading(true);
+    setLoadError(null);
     try {
       const [planRes, rolesRes] = await Promise.all([
         fetch(`/api/inhouse/contributions/${planId}`),
         fetch("/api/master/team-roles?active=true"),
       ]);
 
-      const planJson = await planRes.json();
+      const planJson = await planRes.json().catch(() => ({}));
       if (!planRes.ok) throw new Error(planJson.error || "Gagal memuat plan");
 
       if (rolesRes.ok) {
-        const rolesJson = await rolesRes.json();
+        const rolesJson = await rolesRes.json().catch(() => ({}));
         if (Array.isArray(rolesJson.items)) {
           setTeamRoles(rolesJson.items);
         }
@@ -196,7 +198,9 @@ export function ContributionEditorClient({ planId }: { planId: string }) {
 
       applyPlanState(planJson.plan as PlanData);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Gagal memuat data");
+      const msg = err instanceof Error ? err.message : "Gagal memuat data";
+      setLoadError(msg);
+      toast.error(msg);
     } finally {
       setLoading(false);
     }
@@ -243,7 +247,8 @@ export function ContributionEditorClient({ planId }: { planId: string }) {
   }, [totalAmount, members, tasks, productionCosts]);
 
   const totalTasksWeight = useMemo(() => {
-    return tasks.reduce((sum, t) => sum + (Number(t.weight) || 0), 0);
+    const raw = tasks.reduce((sum, t) => sum + (Number(t.weight) || 0), 0);
+    return Math.round(raw * 100) / 100;
   }, [tasks]);
 
   // Contributor management (berbasis Master Data Staff & TeamRole)
@@ -638,6 +643,21 @@ export function ContributionEditorClient({ planId }: { planId: string }) {
     );
   }
 
+  if (loadError) {
+    return (
+      <div className="container mx-auto py-16 px-6 max-w-xl text-center space-y-4">
+        <p className="text-lg font-semibold">Contribution plan tidak dapat dimuat</p>
+        <p className="text-sm text-muted-foreground">{loadError}</p>
+        <Button asChild variant="outline">
+          <Link href="/dashboard/inhouse/contributions">
+            <ArrowLeft className="h-4 w-4 mr-1.5" />
+            Kembali ke Daftar Contribution Plan
+          </Link>
+        </Button>
+      </div>
+    );
+  }
+
   return (
     <div className="container mx-auto py-8 px-6 max-w-6xl space-y-8">
       {/* Top Header & Action buttons */}
@@ -774,7 +794,9 @@ export function ContributionEditorClient({ planId }: { planId: string }) {
                   step="10000"
                   value={totalAmount}
                   onChange={(e) =>
-                    setTotalAmount(parseInt(e.target.value, 10) || 0)
+                    setTotalAmount(
+                      Math.max(0, parseInt(e.target.value, 10) || 0)
+                    )
                   }
                 />
               </div>
@@ -1388,11 +1410,13 @@ export function ContributionEditorClient({ planId }: { planId: string }) {
                           min="0"
                           max="100"
                           value={task.weight}
-                          onChange={(e) =>
-                            handleUpdateTask(idx, {
-                              weight: parseFloat(e.target.value) || 0,
-                            })
-                          }
+                          onChange={(e) => {
+                            const raw = parseFloat(e.target.value);
+                            const clamped = Number.isFinite(raw)
+                              ? Math.min(100, Math.max(0, raw))
+                              : 0;
+                            handleUpdateTask(idx, { weight: clamped });
+                          }}
                           className="h-8 w-16 text-center text-xs font-bold"
                         />
                         <span className="text-muted-foreground font-semibold">%</span>
@@ -1535,7 +1559,18 @@ export function ContributionEditorClient({ planId }: { planId: string }) {
 
       {/* Modal: Tambah Kontributor dari Master Data Staff + TeamRole */}
       {canWrite && (
-        <Dialog open={addMemberOpen} onOpenChange={setAddMemberOpen}>
+        <Dialog
+          open={addMemberOpen}
+          onOpenChange={(nextOpen) => {
+            setAddMemberOpen(nextOpen);
+            if (!nextOpen) {
+              setSelectedStaffId(null);
+              setSelectedStaffName("");
+              setSelectedTeamRoleId(null);
+              setSelectedTeamRoleName("");
+            }
+          }}
+        >
           <DialogContent className="sm:max-w-[480px]">
             <DialogHeader>
               <DialogTitle>Tambah Tim Kontributor</DialogTitle>

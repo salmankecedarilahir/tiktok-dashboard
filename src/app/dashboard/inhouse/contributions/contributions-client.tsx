@@ -97,11 +97,17 @@ export function ContributionsClient() {
     return () => window.clearTimeout(timer);
   }, [fetchPlans]);
 
+  function parseNonNegativeAmount(raw: string): number {
+    const n = Number(raw);
+    if (!Number.isFinite(n) || n < 0) return 0;
+    return Math.round(n);
+  }
+
   async function handleCreatePlan(e: React.FormEvent) {
     e.preventDefault();
     setCreating(true);
     try {
-      const parsedAmount = parseInt(newAmount.replace(/\D/g, ""), 10) || 0;
+      const parsedAmount = parseNonNegativeAmount(newAmount);
       const res = await fetch("/api/inhouse/contributions", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -112,7 +118,7 @@ export function ContributionsClient() {
           useDefaultTemplate: true,
         }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || "Gagal membuat contribution plan");
 
       toast.success("Contribution plan berhasil dibuat");
@@ -403,7 +409,7 @@ export function ContributionsClient() {
                   required
                 />
                 <p className="text-xs text-muted-foreground">
-                  Preview: {formatRupiah(parseInt(newAmount || "0", 10))}
+                  Preview: {formatRupiah(parseNonNegativeAmount(newAmount))}
                 </p>
               </div>
 

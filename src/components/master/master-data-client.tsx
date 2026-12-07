@@ -192,38 +192,52 @@ export function MasterDataClient({ role }: { role: Role }) {
     isPrimary: false,
   });
   const [contactSaving, setContactSaving] = useState(false);
+  const [deleteContactTarget, setDeleteContactTarget] =
+    useState<BrandContactItem | null>(null);
+  const [deletingContact, setDeletingContact] = useState(false);
 
   const currentTabMeta = TABS.find((t) => t.key === activeTab)!;
 
-  const fetchItems = useCallback(async () => {
-    setLoading(true);
-    try {
-      const params = new URLSearchParams();
-      if (search.trim()) params.set("q", search.trim());
-      if (activeFilter !== "all") params.set("active", activeFilter);
-      const qs = params.toString();
-      const res = await fetch(`/api/master/${activeTab}${qs ? `?${qs}` : ""}`);
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Gagal memuat master data");
-      setItems(Array.isArray(data.items) ? data.items : []);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Gagal memuat data");
-      setItems([]);
-    } finally {
-      setLoading(false);
-    }
-  }, [activeTab, search, activeFilter]);
+  const fetchItems = useCallback(
+    async (signal?: AbortSignal) => {
+      setLoading(true);
+      try {
+        const params = new URLSearchParams();
+        if (search.trim()) params.set("q", search.trim());
+        if (activeFilter !== "all") params.set("active", activeFilter);
+        const qs = params.toString();
+        const res = await fetch(`/api/master/${activeTab}${qs ? `?${qs}` : ""}`, {
+          signal,
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || "Gagal memuat master data");
+        if (signal?.aborted) return;
+        setItems(Array.isArray(data.items) ? data.items : []);
+      } catch (err) {
+        if (err instanceof DOMException && err.name === "AbortError") return;
+        toast.error(err instanceof Error ? err.message : "Gagal memuat data");
+        setItems([]);
+      } finally {
+        if (!signal?.aborted) setLoading(false);
+      }
+    },
+    [activeTab, search, activeFilter]
+  );
 
   useEffect(() => {
-    const timer = window.setTimeout(() => void fetchItems(), 150);
-    return () => window.clearTimeout(timer);
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => void fetchItems(controller.signal), 150);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
   }, [fetchItems]);
 
   const fetchBrandContacts = useCallback(async (brandId: string) => {
     setContactsLoading(true);
     try {
       const res = await fetch(`/api/master/brands/${brandId}/contacts`);
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || "Gagal memuat kontak brand");
       setContacts(Array.isArray(data.items) ? data.items : []);
     } catch (err) {
@@ -457,20 +471,35 @@ export function MasterDataClient({ role }: { role: Role }) {
     }
   }
 
-  async function handleDeleteContact(contact: BrandContactItem) {
-    if (!contactsBrand || !canDelete) return;
+  async function handleConfirmDeleteContact() {
+    if (!contactsBrand || !canDelete || !deleteContactTarget || deletingContact) return;
+    const contact = deleteContactTarget;
+    setDeletingContact(true);
     try {
       const res = await fetch(
         `/api/master/brands/${contactsBrand.id}/contacts/${contact.id}`,
         { method: "DELETE" }
       );
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || "Gagal menghapus kontak");
       toast.success(data.message || "Kontak dihapus");
+      if (editingContact?.id === contact.id) {
+        setEditingContact(null);
+        setContactForm({
+          name: "",
+          position: "",
+          phone: "",
+          email: "",
+          isPrimary: false,
+        });
+      }
+      setDeleteContactTarget(null);
       await fetchBrandContacts(contactsBrand.id);
       await fetchItems();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Gagal menghapus kontak");
+    } finally {
+      setDeletingContact(false);
     }
   }
 
@@ -485,7 +514,7 @@ export function MasterDataClient({ role }: { role: Role }) {
           body: JSON.stringify({ isActive: !contact.isActive }),
         }
       );
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || "Gagal mengubah status kontak");
       toast.success(contact.isActive ? "Kontak dinonaktifkan" : "Kontak diaktifkan kembali");
       await fetchBrandContacts(contactsBrand.id);
@@ -1089,7 +1118,7 @@ export function MasterDataClient({ role }: { role: Role }) {
                             type="button"
                             variant="ghost"
                             size="sm"
-                            onClick={() => void handleDeleteContact(c)}
+                            onClick={() => setDeleteContactTarget(c)}
                           >
                             <Trash2 className="h-3.5 w-3.5 text-destructive" />
                           </Button>
@@ -1266,6 +1295,45 @@ export function MasterDataClient({ role }: { role: Role }) {
           </AlertDialog>
         );
       })()}
+
+      {/* Dialog Konfirmasi Hapus Kontak Brand */}
+      <AlertDialog
+        open={!!deleteContactTarget}
+        onOpenChange={(o) => !o && !deletingContact && setDeleteContactTarget(null)}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Hapus Kontak Brand?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {deleteContactTarget && deleteContactTarget.referenceCount > 0 ? (
+                <>
+                  Kontak <strong>{deleteContactTarget.name}</strong> direferensikan oleh{" "}
+                  <strong>{deleteContactTarget.referenceCount}</strong> brief, sehingga akan{" "}
+                  <strong>dinonaktifkan (soft delete)</strong>.
+                </>
+              ) : (
+                <>
+                  Kontak <strong>{deleteContactTarget?.name}</strong> belum dipakai di brief mana pun
+                  dan akan dihapus permanen.
+                </>
+              )}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deletingContact}>Batal</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={(e) => {
+                e.preventDefault();
+                void handleConfirmDeleteContact();
+              }}
+              disabled={deletingContact}
+              className="bg-destructive hover:bg-destructive/90"
+            >
+              {deletingContact ? "Memproses..." : "Hapus Kontak"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

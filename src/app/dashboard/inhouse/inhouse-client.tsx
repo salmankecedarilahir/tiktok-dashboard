@@ -105,23 +105,34 @@ export function InhouseClient({
     weekNumber: number;
   } | null>(null);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await fetch(`/api/inhouse?month=${month}&year=${year}`);
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "Gagal memuat data");
-      setData(json);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Gagal memuat data");
-    } finally {
-      setLoading(false);
-    }
-  }, [month, year]);
+  const load = useCallback(
+    async (signal?: AbortSignal) => {
+      setLoading(true);
+      try {
+        const res = await fetch(`/api/inhouse?month=${month}&year=${year}`, {
+          signal,
+        });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(json.error || "Gagal memuat data");
+        if (signal?.aborted) return;
+        setData(json);
+      } catch (err) {
+        if (err instanceof DOMException && err.name === "AbortError") return;
+        toast.error(err instanceof Error ? err.message : "Gagal memuat data");
+      } finally {
+        if (!signal?.aborted) setLoading(false);
+      }
+    },
+    [month, year]
+  );
 
   useEffect(() => {
-    const timer = window.setTimeout(() => void load(), 0);
-    return () => window.clearTimeout(timer);
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => void load(controller.signal), 0);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
   }, [load]);
 
   async function handleGeneratePdf(report: InhouseWeeklyReportSummary) {

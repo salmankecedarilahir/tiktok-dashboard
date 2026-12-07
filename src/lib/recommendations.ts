@@ -69,8 +69,8 @@ export async function getBestPostingTimes(): Promise<PostingTimeRec[]> {
     WITH ranked AS (
       SELECT
         v.id,
-        EXTRACT(HOUR FROM v.posted_at AT TIME ZONE 'Asia/Jakarta')::int AS hour,
-        EXTRACT(DOW FROM v.posted_at AT TIME ZONE 'Asia/Jakarta')::int AS dow,
+        EXTRACT(HOUR FROM (v.posted_at AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Jakarta')::int AS hour,
+        EXTRACT(DOW FROM (v.posted_at AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Jakarta')::int AS dow,
         (l.likes::float + l.comments_count::float * 2) / NULLIF(l.views, 0) AS eng_rate
       FROM videos v
       JOIN LATERAL (
@@ -127,10 +127,10 @@ export async function getBestHashtags(): Promise<HashtagRec[]> {
       ORDER BY captured_at DESC
       LIMIT 1
     ) s ON true
-    WHERE v.hashtags IS NOT NULL AND array_length(v.hashtags, 1) > 0
+    WHERE v.hashtags IS NOT NULL AND array_length(v.hashtags, 1) > 0 AND s.views > 0
     GROUP BY hashtag
     HAVING COUNT(*) >= ${MIN_SAMPLE_SIZE}
-    ORDER BY avg_like_rate DESC
+    ORDER BY avg_like_rate DESC NULLS LAST
     LIMIT 10;
   `;
 
@@ -167,10 +167,10 @@ export async function getBestDurations(): Promise<DurationRec[]> {
       ORDER BY captured_at DESC
       LIMIT 1
     ) s ON true
-    WHERE duration_seconds IS NOT NULL
+    WHERE duration_seconds IS NOT NULL AND s.views > 0
     GROUP BY bucket
     HAVING COUNT(*) >= 3
-    ORDER BY avg_like_rate DESC;
+    ORDER BY avg_like_rate DESC NULLS LAST;
   `;
 
   return rows.map((row) => {

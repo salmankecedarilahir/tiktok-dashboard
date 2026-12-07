@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { signOut } from "next-auth/react";
 import { Eye, EyeOff, KeyRound, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -17,6 +18,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
   isPasswordLengthValid,
+  MAX_PASSWORD_LENGTH,
   MIN_PASSWORD_LENGTH,
 } from "@/lib/password-policy";
 
@@ -114,14 +116,20 @@ export function ChangePasswordDialog({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ currentPassword, newPassword, confirmPassword }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setError(data.error ?? "Gagal mengubah password");
         return;
       }
-      toast.success(data.message ?? "Password berhasil diubah");
+      toast.success(
+        data.message ??
+          "Password berhasil diubah. Silakan login kembali dengan password baru."
+      );
       resetForm();
       onOpenChange(false);
+      if (data.sessionRevoked) {
+        await signOut({ callbackUrl: "/login" });
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Network error");
     } finally {
@@ -138,7 +146,7 @@ export function ChangePasswordDialog({
             Ganti Password
           </DialogTitle>
           <DialogDescription>
-            Masukkan password lama lalu password baru. Minimal {MIN_PASSWORD_LENGTH} karakter.
+            Masukkan password lama lalu password baru ({MIN_PASSWORD_LENGTH}–{MAX_PASSWORD_LENGTH} karakter). Semua sesi aktif akan dicabut dan Anda akan diminta login ulang.
           </DialogDescription>
         </DialogHeader>
 
