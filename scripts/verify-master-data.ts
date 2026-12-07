@@ -453,7 +453,7 @@ async function main() {
       plansChecked,
       calculationErrors,
     };
-  });
+  }, { maxWait: 10_000, timeout: 60_000 });
 
   if (summary.mode === "pre-expand") {
     console.log(
