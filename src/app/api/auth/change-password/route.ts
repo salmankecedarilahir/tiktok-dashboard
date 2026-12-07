@@ -35,13 +35,18 @@ export const POST = withAuth(
 
     const user = await prisma.user.findUnique({
       where: { id: session.user.id },
-      select: { id: true, email: true, passwordHash: true },
+      select: { id: true, email: true, passwordHash: true, isActive: true },
     });
 
     if (!user) {
       // Session valid tapi user di-delete dari DB — anomali.
       log.warn({ userId: session.user.id }, "change-password: session user not in DB");
       return NextResponse.json({ error: "User tidak ditemukan" }, { status: 404 });
+    }
+
+    if (!user.isActive) {
+      log.warn({ userId: user.id }, "change-password: inactive user rejected");
+      return NextResponse.json({ error: "Akun tidak aktif" }, { status: 403 });
     }
 
     const ok = await bcrypt.compare(parsed.currentPassword, user.passwordHash);

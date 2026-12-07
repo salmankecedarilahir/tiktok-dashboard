@@ -16,6 +16,7 @@ import {
   BarChart2,
   Calculator,
   Database,
+  Users,
 } from "lucide-react";
 import type { Session } from "next-auth";
 import type { Role } from "@prisma/client";
@@ -84,6 +85,7 @@ export function Sidebar({ user }: { user: Session["user"] }) {
       icon: Calculator,
     },
     { label: "Master Data", href: "/dashboard/master", icon: Database, permission: "master:read" },
+    { label: "Users", href: "/dashboard/users", icon: Users, permission: "user:manage" },
     { label: "Channel", href: "/dashboard/channel", icon: Settings, permission: "channel:manage" },
     { label: "Import", href: "/dashboard/import", icon: Upload, permission: "import:execute" },
   ];
