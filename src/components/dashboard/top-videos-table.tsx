@@ -89,7 +89,10 @@ export function TopVideosTable({ videos }: Props) {
               <TableCell className="text-right font-mono text-sm">
                 {formatNumber(v.metrics.shares)}
               </TableCell>
-              <TableCell className="text-xs text-muted-foreground">
+              <TableCell
+                className="text-xs text-muted-foreground"
+                suppressHydrationWarning
+              >
                 {formatDistanceToNow(v.postedAt, {
                   addSuffix: true,
                   locale: idLocale,

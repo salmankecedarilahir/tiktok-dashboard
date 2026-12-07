@@ -43,7 +43,7 @@ export default async function DashboardPage() {
     : "belum ada data";
 
   return (
-    <main className="container mx-auto px-4 py-8 max-w-6xl">
+    <div className="container mx-auto px-4 py-8 max-w-6xl">
       {/* Header */}
       <div className="flex items-start justify-between mb-2">
         <div>
@@ -83,6 +83,6 @@ export default async function DashboardPage() {
           <RecommendationCards data={recommendations} />
         </Suspense>
       </section>
-    </main>
+    </div>
   );
 }

@@ -3,7 +3,7 @@ import type { JWT } from "next-auth/jwt";
 
 /**
  * Interval revalidasi JWT terhadap database di Node runtime (60 detik).
- * Perubahan role, penonaktifan user, atau reset password oleh ADMIN
+ * Perubahan role, penonaktifan user, atau reset/ganti password
  * menaikkan `tokenVersion` dan akan mencabut sesi aktif maksimal dalam
  * 1 menit (jauh lebih ketat dari masa berlaku JWT 7 hari).
  */
@@ -28,27 +28,25 @@ export interface RevalidateJwtParams {
 /**
  * Memvalidasi ulang token JWT terhadap kondisi terbaru user di DB.
  * - Pure helper (tanpa import Prisma) agar mudah diuji dan terpisah dari Edge proxy.
- * - Jika user tidak ditemukan, `isActive === false`, atau `tokenVersion` berubah,
- *   token ditandai `revoked: true` dan `id`/`role` dihapus sehingga `callbacks.session`
- *   mengembalikan sesi unauthenticated (401 di API, redirect ke /login di halaman).
+ * - Mengembalikan `null` jika token sudah dicabut, user tidak ditemukan,
+ *   `isActive === false`, atau `tokenVersion` berubah.
+ *   Di `@auth/core/lib/actions/session.js`, return `null` dari callback `jwt`
+ *   melewati `callbacks.session`, mengembalikan sesi `null`, dan menghapus cookie
+ *   sesi secara bersih (mencegah wrapper `{ user, ...session }` NextAuth v5
+ *   menyuntikkan kembali raw token ke `session.user`).
  */
 export async function revalidateJwtToken({
   token,
   trigger,
   now = Date.now(),
   fetchUser,
-}: RevalidateJwtParams): Promise<JWT> {
+}: RevalidateJwtParams): Promise<JWT | null> {
   if (token.revoked) {
-    return {
-      ...token,
-      revoked: true,
-      id: undefined,
-      role: undefined,
-    };
+    return null;
   }
 
   if (typeof token.id !== "string" || token.id.length === 0) {
-    return token;
+    return null;
   }
 
   const lastValidatedAt =
@@ -67,13 +65,7 @@ export async function revalidateJwtToken({
     typeof token.tokenVersion === "number" ? token.tokenVersion : 0;
 
   if (!dbUser || !dbUser.isActive || dbUser.tokenVersion !== currentVersion) {
-    return {
-      ...token,
-      revoked: true,
-      id: undefined,
-      role: undefined,
-      validatedAt: now,
-    };
+    return null;
   }
 
   return {

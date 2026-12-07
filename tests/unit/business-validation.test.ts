@@ -42,6 +42,7 @@ import { PATCH as briefByIdPatch } from "@/app/api/briefs/[id]/route";
 import { POST as channelConfigPost } from "@/app/api/channel-config/route";
 
 const VALID_BRAND_ID = "550e8400-e29b-41d4-a716-446655440000";
+const VALID_BRIEF_ID = "99999999-9999-4999-8999-999999999999";
 
 function makeSession(role: "ADMIN" | "EDITOR" | "VIEWER" = "ADMIN"): Session {
   return {
@@ -71,7 +72,7 @@ function makeBriefRow(overrides: Partial<{
 }> = {}) {
   const now = new Date("2026-05-01T00:00:00.000Z");
   return {
-    id: overrides.id ?? "brief-1",
+    id: overrides.id ?? VALID_BRIEF_ID,
     brandId: VALID_BRAND_ID,
     brandContactId: null,
     leadSourceId: null,
@@ -162,7 +163,7 @@ describe("Brief status transitions via PATCH /api/briefs/[id]", () => {
     ["DONE", "NEGOTIATING"],
   ])("returns 400 on invalid transition %s -> %s", async (from, to) => {
     mockPrisma.brief.findUnique.mockResolvedValue({
-      id: "brief-1",
+      id: VALID_BRIEF_ID,
       status: from,
       startDate: null,
       endDate: null,
@@ -173,8 +174,8 @@ describe("Brief status transitions via PATCH /api/briefs/[id]", () => {
     });
 
     const res = await briefByIdPatch(
-      jsonReq("http://localhost/api/briefs/brief-1", "PATCH", { status: to }),
-      { params: Promise.resolve({ id: "brief-1" }) }
+      jsonReq(`http://localhost/api/briefs/${VALID_BRIEF_ID}`, "PATCH", { status: to }),
+      { params: Promise.resolve({ id: VALID_BRIEF_ID }) }
     );
 
     expect(res.status).toBe(400);
@@ -193,7 +194,7 @@ describe("Brief status transitions via PATCH /api/briefs/[id]", () => {
     ["ARCHIVED", "ARCHIVED"],
   ])("returns 200 on valid transition %s -> %s", async (from, to) => {
     mockPrisma.brief.findUnique.mockResolvedValue({
-      id: "brief-1",
+      id: VALID_BRIEF_ID,
       status: from,
       startDate: null,
       endDate: null,
@@ -205,8 +206,8 @@ describe("Brief status transitions via PATCH /api/briefs/[id]", () => {
     mockPrisma.brief.update.mockResolvedValue(makeBriefRow({ status: to }));
 
     const res = await briefByIdPatch(
-      jsonReq("http://localhost/api/briefs/brief-1", "PATCH", { status: to }),
-      { params: Promise.resolve({ id: "brief-1" }) }
+      jsonReq(`http://localhost/api/briefs/${VALID_BRIEF_ID}`, "PATCH", { status: to }),
+      { params: Promise.resolve({ id: VALID_BRIEF_ID }) }
     );
 
     expect(res.status).toBe(200);
@@ -272,11 +273,11 @@ describe("Brief date range validation", () => {
 
   it("PATCH /api/briefs/[id] returns 400 when payload has endDate < startDate", async () => {
     const res = await briefByIdPatch(
-      jsonReq("http://localhost/api/briefs/brief-1", "PATCH", {
+      jsonReq(`http://localhost/api/briefs/${VALID_BRIEF_ID}`, "PATCH", {
         startDate: "2026-05-10",
         endDate: "2026-05-05",
       }),
-      { params: Promise.resolve({ id: "brief-1" }) }
+      { params: Promise.resolve({ id: VALID_BRIEF_ID }) }
     );
 
     expect(res.status).toBe(400);
@@ -287,7 +288,7 @@ describe("Brief date range validation", () => {
 
   it("PATCH /api/briefs/[id] returns 400 on partial PATCH where new endDate < stored startDate", async () => {
     mockPrisma.brief.findUnique.mockResolvedValue({
-      id: "brief-1",
+      id: VALID_BRIEF_ID,
       status: "INQUIRY",
       startDate: new Date("2026-05-10T00:00:00.000Z"),
       endDate: new Date("2026-05-20T00:00:00.000Z"),
@@ -298,10 +299,10 @@ describe("Brief date range validation", () => {
     });
 
     const res = await briefByIdPatch(
-      jsonReq("http://localhost/api/briefs/brief-1", "PATCH", {
+      jsonReq(`http://localhost/api/briefs/${VALID_BRIEF_ID}`, "PATCH", {
         endDate: "2026-05-05",
       }),
-      { params: Promise.resolve({ id: "brief-1" }) }
+      { params: Promise.resolve({ id: VALID_BRIEF_ID }) }
     );
 
     expect(res.status).toBe(400);
@@ -312,7 +313,7 @@ describe("Brief date range validation", () => {
 
   it("PATCH /api/briefs/[id] returns 400 on partial PATCH where new startDate > stored endDate", async () => {
     mockPrisma.brief.findUnique.mockResolvedValue({
-      id: "brief-1",
+      id: VALID_BRIEF_ID,
       status: "INQUIRY",
       startDate: new Date("2026-05-01T00:00:00.000Z"),
       endDate: new Date("2026-05-10T00:00:00.000Z"),
@@ -323,10 +324,10 @@ describe("Brief date range validation", () => {
     });
 
     const res = await briefByIdPatch(
-      jsonReq("http://localhost/api/briefs/brief-1", "PATCH", {
+      jsonReq(`http://localhost/api/briefs/${VALID_BRIEF_ID}`, "PATCH", {
         startDate: "2026-05-15",
       }),
-      { params: Promise.resolve({ id: "brief-1" }) }
+      { params: Promise.resolve({ id: VALID_BRIEF_ID }) }
     );
 
     expect(res.status).toBe(400);

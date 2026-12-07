@@ -168,6 +168,9 @@ describe("calculateContribution before/after parity & ID-based matching (#8)", (
     expect(result.unallocatedAmount).toBe(970_000);
     expect(result.totalDistributedAmount).toBe(2_363_333);
 
+    // All 3 members have exact mathematical remainder 2/3 (16 2/3%, 26 2/3%, 26 2/3%).
+    // Deterministic member.id tie-breaking ("m-1" < "m-2" < "m-3") gives the 2 extra
+    // hundredths to m-1 & m-2 regardless of alphabetical name ordering.
     expect(
       result.memberResults.map((m) => ({
         name: m.name,
@@ -179,7 +182,7 @@ describe("calculateContribution before/after parity & ID-based matching (#8)", (
     ).toEqual([
       {
         name: "Salman",
-        percentage: 16.66,
+        percentage: 16.67,
         feeFromPercentage: 538_889,
         productionCost: 0,
         amount: 538_889,
@@ -193,12 +196,33 @@ describe("calculateContribution before/after parity & ID-based matching (#8)", (
       },
       {
         name: "Aqza",
-        percentage: 26.67,
+        percentage: 26.66,
         feeFromPercentage: 862_222,
         productionCost: 100_000,
         amount: 962_222,
       },
     ]);
+
+    // Rename + alphabetical re-sort (matching Prisma `orderBy: { staff: { name: "asc" } }`)
+    // MUST preserve identical per-memberId results without tie-break drift.
+    const renamedAndResorted = [
+      { id: "m-3", staffId: "s-3", name: "AAA Aqza", userId: "u-3" },
+      { id: "m-2", staffId: "s-2", name: "MMM Juan", userId: "u-2" },
+      { id: "m-1", staffId: "s-1", name: "ZZZ Salman", userId: "u-1" },
+    ];
+    const afterRenameSort = calculateContribution(
+      3_333_333,
+      renamedAndResorted,
+      tasks,
+      productionCosts
+    );
+    const byIdBefore = new Map(result.memberResults.map((m) => [m.memberId, m]));
+    for (const m of afterRenameSort.memberResults) {
+      const before = byIdBefore.get(m.memberId)!;
+      expect(m.percentage).toBe(before.percentage);
+      expect(m.feeFromPercentage).toBe(before.feeFromPercentage);
+      expect(m.amount).toBe(before.amount);
+    }
   });
 
   it("keeps contribution percentages, fees, and costs completely unchanged when Staff is renamed", () => {

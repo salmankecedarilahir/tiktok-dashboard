@@ -4,6 +4,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { createLogger } from "@/lib/logger";
 import { withAuth } from "@/lib/authz";
+import { uuidSchema } from "@/lib/master-data-server";
 
 const log = createLogger({ module: "api/inhouse/weekly-report/[id]" });
 
@@ -15,6 +16,7 @@ export const PATCH = withAuth<{ weeklyReportId: string }>(
   "inhouse:write",
   async (req: NextRequest, { params }) => {
     const { weeklyReportId } = await params;
+    uuidSchema.parse(weeklyReportId);
     const body = await req.json();
     const parsed = patchSchema.parse(body);
 

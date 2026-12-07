@@ -67,16 +67,23 @@ export const optionalHttpUrlSchema = z
   .nullable()
   .optional();
 
+import { MAX_PG_INT4 } from "@/lib/validation";
+
 /**
- * Validasi integer >= 0 opsional yang mengubah string kosong `""` menjadi `null`
- * (mencegah z.coerce.number() mengubah "" menjadi 0).
+ * Validasi integer >= 0 opsional yang mengubah string kosong `""` / spasi menjadi `null`,
+ * menolak boolean, dan membatasi ke batas PostgreSQL INT4 (`<= 2_147_483_647`).
  */
 export function optionalNonNegativeIntSchema(negativeMessage: string) {
   return z
-    .preprocess(
-      (v) => (v === "" ? null : v),
-      z.coerce.number().int().min(0, negativeMessage).nullable()
-    )
+    .preprocess((v) => {
+      if (v === null || v === undefined) return v;
+      if (typeof v === "boolean") return Number.NaN;
+      if (typeof v === "string") {
+        const trimmed = v.trim();
+        return trimmed === "" ? null : Number(trimmed);
+      }
+      return v;
+    }, z.number().int("Nilai harus bilangan bulat").min(0, negativeMessage).max(MAX_PG_INT4, "Nilai melebihi batas maksimum integer").nullable())
     .optional();
 }
 

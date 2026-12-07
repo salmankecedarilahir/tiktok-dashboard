@@ -57,7 +57,7 @@ export const PATCH = withAuth<{ id: string; contactId: string }>(
 
       const current = await prisma.brandContact.findUnique({
         where: { id: contactId },
-        select: { id: true, brandId: true, normalizedName: true },
+        select: { id: true, brandId: true, normalizedName: true, isActive: true, isPrimary: true },
       });
       if (!current || current.brandId !== brandId) {
         return NextResponse.json({ error: "Kontak brand tidak ditemukan" }, { status: 404 });
@@ -65,6 +65,14 @@ export const PATCH = withAuth<{ id: string; contactId: string }>(
 
       const body = await req.json();
       const parsed = patchContactSchema.parse(body);
+
+      const effectiveIsActive = parsed.isActive ?? current.isActive;
+      if (parsed.isPrimary === true && !effectiveIsActive) {
+        throw new MasterDataError(
+          400,
+          "Kontak yang nonaktif tidak dapat dijadikan kontak utama (primary)"
+        );
+      }
 
       const data: Record<string, unknown> = {};
       if (parsed.name !== undefined) {
@@ -88,7 +96,12 @@ export const PATCH = withAuth<{ id: string; contactId: string }>(
       if (parsed.phone !== undefined) data.phone = parsed.phone;
       if (parsed.email !== undefined) data.email = parsed.email;
       if (parsed.isPrimary !== undefined) data.isPrimary = parsed.isPrimary;
-      if (parsed.isActive !== undefined) data.isActive = parsed.isActive;
+      if (parsed.isActive !== undefined) {
+        data.isActive = parsed.isActive;
+        if (!parsed.isActive) {
+          data.isPrimary = false;
+        }
+      }
 
       const updated = await prisma.$transaction(async (tx) => {
         if (parsed.isPrimary === true) {

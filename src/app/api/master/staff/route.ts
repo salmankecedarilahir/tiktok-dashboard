@@ -3,7 +3,7 @@ import { z } from "zod";
 
 import { prisma } from "@/lib/prisma";
 import { createLogger } from "@/lib/logger";
-import { withAuth } from "@/lib/authz";
+import { can, withAuth } from "@/lib/authz";
 import { cleanDisplayName, normalizeMasterName } from "@/lib/master-data-normalize";
 import {
   handleMasterDataError,
@@ -47,7 +47,8 @@ const createStaffSchema = z.object({
 
 export const GET = withAuth(
   "master:read",
-  async (req: NextRequest) => {
+  async (req: NextRequest, { session }) => {
+    const canManageUsers = can(session.user.role, "user:manage");
     const { searchParams } = new URL(req.url);
     const q = searchParams.get("q")?.trim();
     const active = parseActiveFilter(searchParams.get("active"));
@@ -64,7 +65,9 @@ export const GET = withAuth(
               OR: [
                 { name: { contains: q, mode: "insensitive" } },
                 { nickname: { contains: q, mode: "insensitive" } },
-                { email: { contains: q, mode: "insensitive" } },
+                ...(canManageUsers
+                  ? [{ email: { contains: q, mode: "insensitive" as const } }]
+                  : []),
               ],
             }
           : {}),
@@ -81,17 +84,19 @@ export const GET = withAuth(
       orderBy: [{ isActive: "desc" }, { type: "asc" }, { name: "asc" }],
     });
 
+    // Batasi PII (email, phone) & detail relasi akun `user` (email/role login)
+    // khusus bagi ADMIN (`user:manage`) agar konsisten dengan pembatasan `GET /api/users`.
     const items = staff.map((s) => ({
       id: s.id,
       name: s.name,
       normalizedName: s.normalizedName,
       nickname: s.nickname,
-      email: s.email,
-      phone: s.phone,
+      email: canManageUsers ? s.email : null,
+      phone: canManageUsers ? s.phone : null,
       type: s.type,
       isActive: s.isActive,
-      userId: s.userId,
-      user: s.user,
+      userId: canManageUsers ? s.userId : null,
+      user: canManageUsers ? s.user : null,
       referenceCount: s._count.briefAssignments + s._count.contributionMembers,
       counts: s._count,
       createdAt: s.createdAt.toISOString(),

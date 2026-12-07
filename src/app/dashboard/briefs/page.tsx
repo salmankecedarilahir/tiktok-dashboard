@@ -235,7 +235,7 @@ export default function BriefsPage() {
                               Assigned: <span className="font-medium text-foreground">{b.assignedTo}</span>
                             </div>
                           )}
-                          {canReadSensitive && b.customPrice && (
+                          {canReadSensitive && b.customPrice != null && (
                             <div>
                               Price: <span className="font-medium text-foreground">Rp {b.customPrice.toLocaleString("id-ID")}</span>
                             </div>

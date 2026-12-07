@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 
 import { usePermission } from "@/hooks/use-permission";
+import { isValidBriefStatusTransition } from "@/lib/brief-status";
 import { formatRupiah } from "@/lib/contribution-template";
 import {
   MasterCombobox,
@@ -123,7 +124,10 @@ export default function BriefDetailPage({
 
   function toDateInput(iso: string | null | undefined): string {
     if (!iso) return "";
-    return new Date(iso).toISOString().split("T")[0] ?? "";
+    if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso;
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return "";
+    return d.toISOString().split("T")[0] ?? "";
   }
 
   async function handleSave() {
@@ -143,9 +147,9 @@ export default function BriefDetailPage({
         campaignName: form.campaignName?.trim() || null,
         description: form.description?.trim() || null,
         packageId: form.packageId ?? null,
-        customPrice: form.customPrice || null,
+        customPrice: form.customPrice ?? null,
         deliverables: form.deliverables?.trim() || null,
-        viewsGuarantee: form.viewsGuarantee || null,
+        viewsGuarantee: form.viewsGuarantee ?? null,
         requirements: form.requirements?.trim() || null,
         staffIds: form.staffIds ?? [],
         internalNotes: form.internalNotes?.trim() || null,
@@ -172,7 +176,7 @@ export default function BriefDetailPage({
         body: JSON.stringify(payload),
       });
 
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || "Failed to save");
 
       toast.success("Brief saved");
@@ -186,8 +190,12 @@ export default function BriefDetailPage({
 
   async function handleConvert() {
     if (!brief) return;
-    if (!form.campaignName || !form.startDate || !form.endDate) {
-      toast.error("Campaign name, start date, end date wajib diisi sebelum convert. Save dulu.");
+    if (!brief.campaignName?.trim() || !brief.startDate || !brief.endDate) {
+      toast.error("Campaign name, start date, end date wajib diisi dan disimpan (Save Changes) sebelum convert.");
+      return;
+    }
+    if (!isValidBriefStatusTransition(brief.status, "ACTIVE")) {
+      toast.error("Status brief harus CONFIRMED dan tersimpan sebelum dikonversi ke Campaign.");
       return;
     }
 
@@ -204,7 +212,7 @@ export default function BriefDetailPage({
       const res = await fetch("/api/briefs/" + id + "/convert-to-campaign", {
         method: "POST",
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || "Convert failed");
 
       toast.success("Brief di-convert ke Campaign & Draft Contribution Plan berhasil dibuat!");
@@ -232,9 +240,10 @@ export default function BriefDetailPage({
   const currentStatus = STATUSES.find((s) => s.value === (form.status || brief.status));
   const canConvert =
     !brief.campaignId &&
-    !!form.campaignName?.trim() &&
-    !!form.startDate &&
-    !!form.endDate;
+    isValidBriefStatusTransition(brief.status, "ACTIVE") &&
+    !!brief.campaignName?.trim() &&
+    !!brief.startDate &&
+    !!brief.endDate;
 
   return (
     <div className="container mx-auto py-8 max-w-3xl">
@@ -302,14 +311,20 @@ export default function BriefDetailPage({
                 className="mt-1 block w-full rounded-md border bg-background px-3 py-2 text-sm"
               >
                 {STATUSES.map((s) => (
-                  <option key={s.value} value={s.value}>
+                  <option
+                    key={s.value}
+                    value={s.value}
+                    disabled={!isValidBriefStatusTransition(brief.status, s.value)}
+                  >
                     {s.label}
                   </option>
                 ))}
               </select>
-              <p className="text-xs text-muted-foreground mt-1">
-                Klik &quot;Save Changes&quot; untuk apply.
-              </p>
+              {canEdit && (
+                <p className="text-xs text-muted-foreground mt-1">
+                  Klik &quot;Save Changes&quot; untuk apply.
+                </p>
+              )}
             </div>
           </CardContent>
         </Card>
@@ -505,8 +520,19 @@ export default function BriefDetailPage({
                 <Field
                   label="Custom Price (Rp)"
                   type="number"
-                  value={form.customPrice ? String(form.customPrice) : ""}
-                  onChange={(v) => update("customPrice", v ? parseInt(v, 10) : null)}
+                  value={
+                    form.customPrice != null && !Number.isNaN(form.customPrice)
+                      ? String(form.customPrice)
+                      : ""
+                  }
+                  onChange={(v) => {
+                    if (v === "") {
+                      update("customPrice", null);
+                      return;
+                    }
+                    const parsed = parseInt(v, 10);
+                    update("customPrice", Number.isNaN(parsed) ? null : Math.max(0, parsed));
+                  }}
                   placeholder="400000"
                 />
               )}
@@ -530,8 +556,19 @@ export default function BriefDetailPage({
             <Field
               label="Views Guarantee"
               type="number"
-              value={form.viewsGuarantee ? String(form.viewsGuarantee) : ""}
-              onChange={(v) => update("viewsGuarantee", v ? parseInt(v, 10) : null)}
+              value={
+                form.viewsGuarantee != null && !Number.isNaN(form.viewsGuarantee)
+                  ? String(form.viewsGuarantee)
+                  : ""
+              }
+              onChange={(v) => {
+                if (v === "") {
+                  update("viewsGuarantee", null);
+                  return;
+                }
+                const parsed = parseInt(v, 10);
+                update("viewsGuarantee", Number.isNaN(parsed) ? null : Math.max(0, parsed));
+              }}
               placeholder="20000"
             />
 
@@ -590,12 +627,12 @@ export default function BriefDetailPage({
         </Card>
       </fieldset>
 
-      {/* Generate Proposal PDF */}
+      {/* Generate Proposal PDF (berdasarkan data tersimpan di DB) */}
       {canEdit &&
-      form.status === "CONFIRMED" &&
-      form.campaignName &&
-      form.startDate &&
-      form.endDate ? (
+      brief.status === "CONFIRMED" &&
+      brief.campaignName?.trim() &&
+      brief.startDate &&
+      brief.endDate ? (
         <Card className="mb-6 border-primary/30">
           <CardHeader>
             <CardTitle className="text-lg flex items-center gap-2">
@@ -603,18 +640,18 @@ export default function BriefDetailPage({
               Generate Proposal PDF
             </CardTitle>
             <CardDescription>
-              Brief sudah CONFIRMED dan field lengkap. Generate proposal PDF untuk dikirim ke brand.
+              Brief sudah CONFIRMED dan field lengkap tersimpan. Generate proposal PDF untuk dikirim ke brand.
             </CardDescription>
           </CardHeader>
           <CardContent>
-            <a href={proposalUrl} target="_blank" rel="noopener">
+            <a href={proposalUrl} target="_blank" rel="noopener noreferrer">
               <Button className="w-full" size="lg">
                 <Download className="mr-2 h-4 w-4" />
                 Generate Proposal PDF
               </Button>
             </a>
             <p className="text-xs text-muted-foreground mt-2 text-center">
-              Pastikan semua data sudah di-save dulu sebelum generate.
+              Pastikan perubahan terbaru sudah di-save dulu sebelum generate.
             </p>
           </CardContent>
         </Card>
@@ -644,7 +681,7 @@ export default function BriefDetailPage({
             </Button>
             {!canConvert && (
               <p className="text-xs text-muted-foreground mt-2 text-center">
-                Lengkapi Campaign Name, Start Date, End Date dan SAVE dulu.
+                Status brief harus CONFIRMED serta Campaign Name, Start Date, dan End Date harus sudah di-SAVE.
               </p>
             )}
           </CardContent>

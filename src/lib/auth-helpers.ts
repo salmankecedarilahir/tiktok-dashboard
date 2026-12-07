@@ -23,7 +23,7 @@ export class AuthError extends Error {
  */
 export async function getSessionOrThrow(): Promise<Session> {
   const session = await auth();
-  if (!session?.user) {
+  if (!session?.user?.id || !session.user.role) {
     throw new AuthError(
       NextResponse.json({ error: "Unauthorized" }, { status: 401 }),
       "Unauthorized"

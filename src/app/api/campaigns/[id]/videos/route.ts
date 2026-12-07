@@ -4,13 +4,15 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { createLogger } from "@/lib/logger";
 import { withAuth } from "@/lib/authz";
+import { optionalHttpUrlSchema, uuidSchema } from "@/lib/master-data-server";
+import { isoDateOrDatetimeSchema } from "@/lib/validation";
 
 const log = createLogger({ module: "api/campaigns/[id]/videos" });
 
 const videoSchema = z.object({
-  videoTitle: z.string().min(1).max(300),
-  videoUrl: z.string().url().nullable().optional(),
-  postedAt: z.string().datetime().or(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)),
+  videoTitle: z.string().trim().min(1).max(300),
+  videoUrl: optionalHttpUrlSchema,
+  postedAt: isoDateOrDatetimeSchema,
   durationSeconds: z.coerce.number().int().min(0).max(600).nullable().optional(),
   views: z.coerce.number().int().min(0),
   likes: z.coerce.number().int().min(0),
@@ -25,6 +27,7 @@ export const POST = withAuth<{ id: string }>(
   "campaign:write",
   async (req: NextRequest, { params }) => {
     const { id: campaignId } = await params;
+    uuidSchema.parse(campaignId);
     const body = await req.json();
     const parsed = videoSchema.parse(body);
 

@@ -1,9 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
-import { useSession } from "next-auth/react";
-import { Eye, EyeOff, KeyRound, Loader2 } from "lucide-react";
+import { signOut } from "next-auth/react";
+import { Eye, EyeOff, KeyRound, Loader2, LogOut } from "lucide-react";
 import { toast } from "sonner";
 
 import {
@@ -19,6 +18,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
   isPasswordLengthValid,
+  MAX_PASSWORD_LENGTH,
   MIN_PASSWORD_LENGTH,
 } from "@/lib/password-policy";
 
@@ -52,6 +52,7 @@ function PasswordField({
           onChange={(e) => onChange(e.target.value)}
           disabled={disabled}
           className="pr-9"
+          maxLength={MAX_PASSWORD_LENGTH}
           required
         />
         <button
@@ -69,8 +70,6 @@ function PasswordField({
 }
 
 export function ForceChangePasswordGuard() {
-  const router = useRouter();
-  const { update } = useSession();
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -87,7 +86,9 @@ export function ForceChangePasswordGuard() {
       return;
     }
     if (!isPasswordLengthValid(newPassword)) {
-      setError(`Password baru minimal ${MIN_PASSWORD_LENGTH} karakter`);
+      setError(
+        `Password baru harus ${MIN_PASSWORD_LENGTH}-${MAX_PASSWORD_LENGTH} karakter`
+      );
       return;
     }
     if (newPassword !== confirmPassword) {
@@ -110,16 +111,18 @@ export function ForceChangePasswordGuard() {
           confirmPassword,
         }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setError(data.error ?? "Gagal mengubah password");
         return;
       }
 
-      await update({ mustChangePassword: false });
-      toast.success(data.message ?? "Password berhasil diubah");
+      toast.success(
+        data.message ??
+          "Password berhasil diubah. Silakan login kembali dengan password baru."
+      );
       setCompleted(true);
-      router.refresh();
+      await signOut({ callbackUrl: "/login" });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Network error");
     } finally {
@@ -143,7 +146,8 @@ export function ForceChangePasswordGuard() {
           </DialogTitle>
           <DialogDescription>
             Akun Anda masih menggunakan password awal. Silakan buat password
-            baru (minimal {MIN_PASSWORD_LENGTH} karakter) sebelum melanjutkan.
+            baru ({MIN_PASSWORD_LENGTH}–{MAX_PASSWORD_LENGTH} karakter) sebelum
+            melanjutkan. Setelah disimpan, Anda akan diminta login ulang.
           </DialogDescription>
         </DialogHeader>
 
@@ -182,8 +186,17 @@ export function ForceChangePasswordGuard() {
             </div>
           )}
 
-          <DialogFooter>
-            <Button type="submit" className="w-full" disabled={loading}>
+          <DialogFooter className="flex-col sm:flex-row gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={loading}
+              onClick={() => void signOut({ callbackUrl: "/login" })}
+            >
+              <LogOut className="size-3.5" />
+              Logout
+            </Button>
+            <Button type="submit" className="flex-1" disabled={loading}>
               {loading && <Loader2 className="size-3.5 animate-spin" />}
               {loading ? "Menyimpan..." : "Simpan Password Baru"}
             </Button>

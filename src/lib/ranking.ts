@@ -126,17 +126,17 @@ export async function getTopVideosFiltered(opts: {
   minViews?: number;
   sinceDays?: number;
 }): Promise<TopVideo[]> {
-  const limit = opts.limit ?? 10;
-  const minViews = opts.minViews ?? MIN_VIEWS_THRESHOLD;
-  const sinceDays = opts.sinceDays ?? RECENCY_DECAY_DAYS;
+  const limit = Math.max(1, Math.trunc(opts.limit ?? 10));
+  const minViews = Math.max(0, Math.trunc(opts.minViews ?? MIN_VIEWS_THRESHOLD));
+  const sinceDays = Math.max(1, Math.trunc(opts.sinceDays ?? RECENCY_DECAY_DAYS));
 
   // Build conditions
   const conditions: Prisma.Sql[] = [
     Prisma.sql`l.views >= ${minViews}`,
   ];
-  if (opts.sinceDays) {
+  if (opts.sinceDays !== undefined) {
     conditions.push(
-      Prisma.sql`v.posted_at >= NOW() - INTERVAL '${Prisma.raw(String(sinceDays))} days'`
+      Prisma.sql`v.posted_at >= NOW() - make_interval(days => ${sinceDays})`
     );
   }
 

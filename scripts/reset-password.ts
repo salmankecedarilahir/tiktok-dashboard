@@ -91,7 +91,11 @@ async function main() {
       const passwordHash = await bcrypt.hash(pw1, 10);
       await prisma.user.update({
         where: { id: u.id },
-        data: { passwordHash, mustChangePassword: false },
+        data: {
+          passwordHash,
+          mustChangePassword: false,
+          tokenVersion: { increment: 1 },
+        },
       });
       console.log(`  ✅ Password ${u.name} berhasil diupdate`);
       updated.push({ name: u.name, email: u.email });

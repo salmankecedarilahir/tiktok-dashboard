@@ -11,16 +11,17 @@ import {
   resolveActiveBrand,
   resolveActivePackage,
 } from "@/lib/master-data-server";
+import { isoDateOrDatetimeSchema } from "@/lib/validation";
 
 const log = createLogger({ module: "api/campaigns" });
 
 const campaignSchema = z.object({
   brandId: z.string().uuid("Brand wajib dipilih dari Master Data"),
   brandLogoUrl: optionalHttpUrlSchema,
-  campaignName: z.string().min(1, "Campaign name wajib diisi").max(200),
+  campaignName: z.string().trim().min(1, "Campaign name wajib diisi").max(200),
   packageId: z.string().uuid("Paket tidak valid").nullable().optional(),
-  startDate: z.string().datetime().or(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)),
-  endDate: z.string().datetime().or(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)),
+  startDate: isoDateOrDatetimeSchema,
+  endDate: isoDateOrDatetimeSchema,
   notes: z.string().max(2000).nullable().optional(),
 });
 
@@ -107,7 +108,7 @@ export const POST = withAuth(
         });
 
         return { campaign, contributionPlan };
-      });
+      }, { maxWait: 10_000, timeout: 30_000 });
 
       log.info(
         {

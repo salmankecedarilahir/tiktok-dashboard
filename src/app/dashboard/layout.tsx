@@ -11,8 +11,20 @@ export default async function DashboardLayout({
   children: React.ReactNode;
 }) {
   const session = await auth();
-  if (!session?.user) {
+  if (!session?.user?.id || !session.user.role) {
     redirect("/login");
+  }
+
+  // Jangan render Sidebar atau {children} (mencegah kebocoran SSR & API fetch)
+  // selama user masih wajib mengganti password awal.
+  if (session.user.mustChangePassword) {
+    return (
+      <Providers session={session}>
+        <div className="min-h-screen bg-muted/30">
+          <ForceChangePasswordGuard />
+        </div>
+      </Providers>
+    );
   }
 
   return (
@@ -21,7 +33,6 @@ export default async function DashboardLayout({
         <Sidebar user={session.user} />
         <main className="flex-1 overflow-x-hidden">{children}</main>
       </div>
-      {session.user.mustChangePassword && <ForceChangePasswordGuard />}
     </Providers>
   );
 }

@@ -6,6 +6,10 @@ import { prisma } from "@/lib/prisma";
 import { createLogger } from "@/lib/logger";
 import { withAuth } from "@/lib/authz";
 import { calculateEngagement, extractTikTokVideoId } from "@/lib/utils";
+import {
+  optionalIsoDateOrDatetimeSchema,
+  tiktokVideoUrlSchema,
+} from "@/lib/validation";
 
 const log = createLogger({ module: "api/inhouse" });
 
@@ -15,13 +19,7 @@ const queryParams = z.object({
 });
 
 const createSchema = z.object({
-  tiktokUrl: z
-    .string()
-    .min(1)
-    .refine(
-      (u) => /tiktok\.com/i.test(u) && /\/video\//i.test(u),
-      "URL harus mengandung tiktok.com dan /video/"
-    ),
+  tiktokUrl: tiktokVideoUrlSchema,
   caption: z.string().max(2000).nullable().optional(),
   weekNumber: z.coerce.number().int().min(1).max(4),
   month: z.coerce.number().int().min(1).max(12),
@@ -31,12 +29,7 @@ const createSchema = z.object({
   comments: z.coerce.number().int().min(0),
   shares: z.coerce.number().int().min(0),
   evaluation: z.string().max(5000).nullable().optional(),
-  postedAt: z
-    .string()
-    .datetime()
-    .or(z.string().regex(/^\d{4}-\d{2}-\d{2}$/))
-    .nullable()
-    .optional(),
+  postedAt: optionalIsoDateOrDatetimeSchema,
 });
 
 function serializeVideo(v: {
@@ -200,21 +193,41 @@ export const POST = withAuth(
 
     try {
       const video = await prisma.$transaction(async (tx) => {
-        const report = await tx.inhouseWeeklyReport.upsert({
-          where: {
-            weekNumber_month_year: {
+        let report;
+        try {
+          report = await tx.inhouseWeeklyReport.upsert({
+            where: {
+              weekNumber_month_year: {
+                weekNumber: parsed.weekNumber,
+                month: parsed.month,
+                year: parsed.year,
+              },
+            },
+            update: {},
+            create: {
               weekNumber: parsed.weekNumber,
               month: parsed.month,
               year: parsed.year,
             },
-          },
-          update: {},
-          create: {
-            weekNumber: parsed.weekNumber,
-            month: parsed.month,
-            year: parsed.year,
-          },
-        });
+          });
+        } catch (upsertErr) {
+          if (
+            upsertErr instanceof Prisma.PrismaClientKnownRequestError &&
+            upsertErr.code === "P2002"
+          ) {
+            report = await tx.inhouseWeeklyReport.findUniqueOrThrow({
+              where: {
+                weekNumber_month_year: {
+                  weekNumber: parsed.weekNumber,
+                  month: parsed.month,
+                  year: parsed.year,
+                },
+              },
+            });
+          } else {
+            throw upsertErr;
+          }
+        }
 
         return tx.inhouseVideo.create({
           data: {

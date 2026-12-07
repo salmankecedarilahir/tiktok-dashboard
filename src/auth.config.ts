@@ -43,11 +43,11 @@ export default {
       return token;
     },
     session({ session, token }) {
-      // Defense terhadap token stale atau dicabut (isActive=false / tokenVersion berubah):
-      // Return session tanpa user supaya `auth()` & proxy (cek `!!auth?.user`)
-      // treat sebagai unauthenticated -> 401 di API / redirect ke /login.
+      // Defense-in-depth terhadap token stale atau dicabut:
+      // Eksplisit set `user: undefined` agar wrapper `{ user, ...session }`
+      // di NextAuth v5 tidak menyuntikkan kembali raw JWT ke `session.user`.
       if (token.revoked === true || typeof token.id !== "string" || !token.role) {
-        return { expires: session.expires } as unknown as Session;
+        return { user: undefined, expires: session.expires } as unknown as Session;
       }
       session.user.id = token.id;
       session.user.role = token.role as Role;
@@ -58,14 +58,14 @@ export default {
       return session;
     },
     authorized({ auth, request: { nextUrl } }) {
-      const isAuth = !!auth?.user;
+      const isAuth = Boolean(auth?.user?.id && auth?.user?.role);
       const path = nextUrl.pathname;
       const isOnDashboard = path.startsWith("/dashboard");
 
       if (!isOnDashboard) return true;
       if (!isAuth) return false; // → redirect ke pages.signIn
 
-      const role = auth.user.role;
+      const role = auth?.user?.role;
       const isAdminOnly = ADMIN_ONLY_PREFIXES.some((p) => path.startsWith(p));
       if (isAdminOnly && role !== "ADMIN") {
         return Response.redirect(new URL("/dashboard/campaigns", nextUrl));

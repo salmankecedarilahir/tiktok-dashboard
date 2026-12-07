@@ -17,9 +17,14 @@ import { revalidateJwtToken } from "@/lib/session-validation";
 
 const log = createLogger({ module: "auth" });
 
+// Dummy bcrypt hash (cost 10) untuk mencegah timing side-channel enumerasi akun
+// saat user tidak ditemukan atau nonaktif.
+const DUMMY_BCRYPT_HASH =
+  "$2b$10$CwTycUXWue0Thq9StjUM0uJ8l4G8J5R4gX7jB5d/W6vB9J2M1K0hK";
+
 const credentialsSchema = z.object({
   email: z.string().trim().email(),
-  password: z.string().min(1),
+  password: z.string().min(1).max(128),
 });
 
 /**
@@ -55,12 +60,14 @@ export async function authorizeCredentials(
   const { password } = parsed.data;
   const user = await prisma.user.findUnique({ where: { email } });
   if (!user) {
+    await bcrypt.compare(password, DUMMY_BCRYPT_HASH);
     log.warn({ email }, "login: user not found");
     recordLoginFailure({ email, ip });
     return null;
   }
 
   if (!user.isActive) {
+    await bcrypt.compare(password, DUMMY_BCRYPT_HASH);
     log.warn({ email, userId: user.id }, "login: inactive user rejected");
     recordLoginFailure({ email, ip });
     return null;

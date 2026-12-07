@@ -474,13 +474,17 @@ export default function CampaignDetailPage({
                         <h4 className="font-semibold">{v.videoTitle}</h4>
                         <p className="text-xs text-muted-foreground mt-0.5">
                           Posted {formatDate(v.postedAt)}
-                          {v.durationSeconds && " - " + v.durationSeconds + "s"}
-                          {v.watchTimeAvgSec && " - Avg watch " + v.watchTimeAvgSec + "s"}
+                          {v.durationSeconds != null && v.durationSeconds > 0
+                            ? " - " + v.durationSeconds + "s"
+                            : null}
+                          {v.watchTimeAvgSec != null && v.watchTimeAvgSec > 0
+                            ? " - Avg watch " + v.watchTimeAvgSec + "s"
+                            : null}
                         </p>
                       </div>
                       <div className="flex gap-1">
                         {v.videoUrl && (
-                          <a href={v.videoUrl} target="_blank" rel="noopener">
+                          <a href={v.videoUrl} target="_blank" rel="noopener noreferrer">
                             <Button variant="ghost" size="sm"><ExternalLink className="h-4 w-4" /></Button>
                           </a>
                         )}
@@ -509,7 +513,10 @@ export default function CampaignDetailPage({
       </Card>
 
       {/* Modal Konfirmasi Hapus Campaign & Opsi Hapus Contribution Plan */}
-      <Dialog open={deleteOpen} onOpenChange={setDeleteOpen}>
+      <Dialog
+        open={deleteOpen}
+        onOpenChange={(open) => !isDeletingCampaign && setDeleteOpen(open)}
+      >
         <DialogContent className="sm:max-w-[480px]">
           <DialogHeader>
             <DialogTitle>Hapus Campaign</DialogTitle>
@@ -522,7 +529,7 @@ export default function CampaignDetailPage({
             </DialogDescription>
           </DialogHeader>
 
-          {campaign && (
+          {campaign?.contributionPlan && (
             <div className="rounded-lg border p-4 bg-muted/40 space-y-3 my-2">
               <label className="flex items-start gap-3 cursor-pointer">
                 <input
@@ -536,17 +543,11 @@ export default function CampaignDetailPage({
                     Hapus juga Contribution Plan terkait
                   </div>
                   <p className="text-xs text-muted-foreground">
-                    {campaign.contributionPlan ? (
-                      <>
-                        Plan:{" "}
-                        <span className="font-medium text-foreground">
-                          {campaign.contributionPlan.title}
-                        </span>{" "}
-                        ({campaign.contributionPlan.status})
-                      </>
-                    ) : (
-                      "Contribution Plan dengan nama brand & campaign ini (jika ada)"
-                    )}
+                    Plan:{" "}
+                    <span className="font-medium text-foreground">
+                      {campaign.contributionPlan.title}
+                    </span>{" "}
+                    ({campaign.contributionPlan.status})
                   </p>
                 </div>
               </label>

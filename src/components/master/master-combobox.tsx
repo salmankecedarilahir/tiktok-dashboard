@@ -64,40 +64,56 @@ export function MasterCombobox({
 
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const [items, setItems] = useState<MasterOption[]>([]);
+  const [fetched, setFetched] = useState<{
+    endpoint: string | null;
+    query: string;
+    items: MasterOption[];
+  }>({ endpoint: null, query: "", items: [] });
   const [loading, setLoading] = useState(false);
   const [creating, setCreating] = useState(false);
 
+  const items = fetched.endpoint === endpoint ? fetched.items : [];
+
   const fetchItems = useCallback(
-    async (search: string) => {
+    async (search: string, signal?: AbortSignal) => {
       if (!endpoint) {
-        setItems([]);
+        setFetched({ endpoint: null, query: search, items: [] });
         return;
       }
       setLoading(true);
       try {
         const params = new URLSearchParams({ active: "true" });
         if (search.trim()) params.set("q", search.trim());
-        const res = await fetch(`${endpoint}?${params.toString()}`);
+        const res = await fetch(`${endpoint}?${params.toString()}`, { signal });
         if (!res.ok) throw new Error("Gagal memuat master data");
-        const data = await res.json();
-        setItems(Array.isArray(data.items) ? data.items : []);
-      } catch {
-        setItems([]);
+        const data = await res.json().catch(() => ({}));
+        if (signal?.aborted) return;
+        setFetched({
+          endpoint,
+          query: search,
+          items: Array.isArray(data.items) ? data.items : [],
+        });
+      } catch (err) {
+        if (err instanceof DOMException && err.name === "AbortError") return;
+        setFetched({ endpoint, query: search, items: [] });
       } finally {
-        setLoading(false);
+        if (!signal?.aborted) setLoading(false);
       }
     },
     [endpoint]
   );
 
-  // Muat daftar awal ketika endpoint berubah atau dropdown dibuka
+  // Muat daftar awal ketika endpoint berubah atau dropdown dibuka (dengan AbortController)
   useEffect(() => {
     if (!open || !endpoint) return;
+    const controller = new AbortController();
     const timer = window.setTimeout(() => {
-      void fetchItems(query);
+      void fetchItems(query, controller.signal);
     }, 150);
-    return () => window.clearTimeout(timer);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
   }, [open, query, endpoint, fetchItems]);
 
   // Tutup saat klik di luar
@@ -125,11 +141,18 @@ export function MasterCombobox({
 
   const trimmedQuery = query.trim();
   const normalizedQuery = normalizeMasterName(trimmedQuery);
+  const isQuerySettled =
+    !loading && fetched.endpoint === endpoint && fetched.query === query;
   const exactExists =
     normalizedQuery.length > 0 &&
     items.some((it) => normalizeMasterName(it.name) === normalizedQuery);
   const canQuickCreate =
-    allowCreate && !!endpoint && trimmedQuery.length > 0 && !exactExists && !creating;
+    allowCreate &&
+    !!endpoint &&
+    trimmedQuery.length > 0 &&
+    isQuerySettled &&
+    !exactExists &&
+    !creating;
 
   async function handleQuickCreate() {
     if (!endpoint || !trimmedQuery || creating) return;
@@ -143,12 +166,16 @@ export function MasterCombobox({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         throw new Error(data.error || "Gagal menambah data baru");
       }
       const created: MasterOption = data.item;
-      setItems((prev) => [created, ...prev]);
+      setFetched((prev) => ({
+        endpoint,
+        query: "",
+        items: [created, ...(prev.endpoint === endpoint ? prev.items : [])],
+      }));
       onChange(created.id, created);
       setQuery("");
       setOpen(false);
@@ -322,24 +349,36 @@ export function MasterMultiCombobox({
 
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const [items, setItems] = useState<MasterOption[]>([]);
+  const [fetched, setFetched] = useState<{
+    endpoint: string;
+    query: string;
+    items: MasterOption[];
+  }>({ endpoint, query: "", items: [] });
   const [loading, setLoading] = useState(false);
   const [creating, setCreating] = useState(false);
 
+  const items = fetched.endpoint === endpoint ? fetched.items : [];
+
   const fetchItems = useCallback(
-    async (search: string) => {
+    async (search: string, signal?: AbortSignal) => {
       setLoading(true);
       try {
         const params = new URLSearchParams({ active: "true" });
         if (search.trim()) params.set("q", search.trim());
-        const res = await fetch(`${endpoint}?${params.toString()}`);
+        const res = await fetch(`${endpoint}?${params.toString()}`, { signal });
         if (!res.ok) throw new Error("Gagal memuat daftar staf");
-        const data = await res.json();
-        setItems(Array.isArray(data.items) ? data.items : []);
-      } catch {
-        setItems([]);
+        const data = await res.json().catch(() => ({}));
+        if (signal?.aborted) return;
+        setFetched({
+          endpoint,
+          query: search,
+          items: Array.isArray(data.items) ? data.items : [],
+        });
+      } catch (err) {
+        if (err instanceof DOMException && err.name === "AbortError") return;
+        setFetched({ endpoint, query: search, items: [] });
       } finally {
-        setLoading(false);
+        if (!signal?.aborted) setLoading(false);
       }
     },
     [endpoint]
@@ -347,10 +386,14 @@ export function MasterMultiCombobox({
 
   useEffect(() => {
     if (!open) return;
+    const controller = new AbortController();
     const timer = window.setTimeout(() => {
-      void fetchItems(query);
+      void fetchItems(query, controller.signal);
     }, 150);
-    return () => window.clearTimeout(timer);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
   }, [open, query, fetchItems]);
 
   useEffect(() => {
@@ -390,11 +433,17 @@ export function MasterMultiCombobox({
 
   const trimmedQuery = query.trim();
   const normalizedQuery = normalizeMasterName(trimmedQuery);
+  const isQuerySettled =
+    !loading && fetched.endpoint === endpoint && fetched.query === query;
   const exactExists =
     normalizedQuery.length > 0 &&
     items.some((it) => normalizeMasterName(it.name) === normalizedQuery);
   const canQuickCreate =
-    allowCreate && trimmedQuery.length > 0 && !exactExists && !creating;
+    allowCreate &&
+    trimmedQuery.length > 0 &&
+    isQuerySettled &&
+    !exactExists &&
+    !creating;
 
   async function handleQuickCreate() {
     if (!trimmedQuery || creating) return;
@@ -408,11 +457,15 @@ export function MasterMultiCombobox({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || "Gagal menambah staf");
 
       const created: MasterOption = data.item;
-      setItems((prev) => [created, ...prev]);
+      setFetched((prev) => ({
+        endpoint,
+        query: "",
+        items: [created, ...(prev.endpoint === endpoint ? prev.items : [])],
+      }));
       toggleItem({ id: created.id, name: created.name });
       setQuery("");
       toast.success(`Staf "${created.name}" ditambahkan ke Master Data`);

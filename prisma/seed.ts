@@ -104,9 +104,20 @@ async function seedUsers() {
     const normalizedName = normalizeMasterName(displayName);
     const existingByUser = await prisma.staff.findUnique({ where: { userId: user.id } });
     if (existingByUser) {
+      const conflict = await prisma.staff.findFirst({
+        where: { normalizedName, id: { not: existingByUser.id } },
+        select: { id: true },
+      });
       await prisma.staff.update({
         where: { id: existingByUser.id },
-        data: { name: displayName, normalizedName, email: user.email, type: StaffType.INTERNAL },
+        data: {
+          name: displayName,
+          normalizedName: conflict
+            ? `${normalizedName} (${user.email.toLowerCase()})`
+            : normalizedName,
+          email: user.email,
+          type: StaffType.INTERNAL,
+        },
       });
     } else {
       const existingByName = await prisma.staff.findUnique({ where: { normalizedName } });
@@ -202,8 +213,10 @@ async function main() {
       },
     });
 
-    // Generate 3 snapshots per video (kemarin, hari ini, atau seminggu lalu — variasi)
-    const snapshotDays = [Math.min(daysAgo, 7), Math.min(daysAgo, 3), 0];
+    // Generate snapshot unik per video (deduplikasi agar daysAgo <= 3 tidak bentrok PK)
+    const snapshotDays = Array.from(
+      new Set([Math.min(daysAgo, 7), Math.min(daysAgo, 3), 0])
+    );
 
     for (const dayOffset of snapshotDays) {
       const capturedAt = new Date(now.getTime() - dayOffset * 24 * 60 * 60 * 1000);
@@ -230,21 +243,22 @@ async function main() {
     }
   }
 
+  const videoCount = await prisma.video.count();
+  const snapshotCount = await prisma.videoSnapshot.count();
+
   // Dummy scrape job log
   await prisma.scrapeJob.create({
     data: {
       status: "success",
       provider: "mock",
-      videosFound: 25,
-      videosNew: 25,
-      snapshotsAdded: 75,
+      videosFound: videoCount,
+      videosNew: videoCount,
+      snapshotsAdded: snapshotCount,
       finishedAt: new Date(),
       durationMs: 1234,
     },
   });
 
-  const videoCount = await prisma.video.count();
-  const snapshotCount = await prisma.videoSnapshot.count();
   console.log(`✅ Seeded ${videoCount} videos, ${snapshotCount} snapshots`);
 }
 

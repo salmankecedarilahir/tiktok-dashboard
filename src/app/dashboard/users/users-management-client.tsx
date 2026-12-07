@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { signOut, useSession } from "next-auth/react";
 import type { Role } from "@prisma/client";
 import {
   KeyRound,
@@ -81,6 +83,8 @@ export function UsersManagementClient({
 }: {
   currentUserId: string;
 }) {
+  const router = useRouter();
+  const { update: updateSession } = useSession();
   const [users, setUsers] = useState<SerializedManagedUser[]>([]);
   const [unlinkedStaff, setUnlinkedStaff] = useState<UnlinkedStaffOption[]>([]);
   const [loading, setLoading] = useState(true);
@@ -277,11 +281,13 @@ export function UsersManagementClient({
 
   async function handleEditSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!editTarget) return;
+    if (!editTarget || editSubmitting) return;
 
+    const target = editTarget;
+    const isSelf = target.id === currentUserId;
     setEditSubmitting(true);
     try {
-      const res = await fetch(`/api/users/${editTarget.id}`, {
+      const res = await fetch(`/api/users/${target.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -294,12 +300,24 @@ export function UsersManagementClient({
         throw new Error(data.error || "Gagal memperbarui user");
       }
 
+      setEditTarget(null);
+      if (isSelf && data.sessionRevoked) {
+        toast.success(
+          "Role akun Anda diubah. Anda akan dialihkan ke halaman login."
+        );
+        await signOut({ callbackUrl: "/login" });
+        return;
+      }
+
       toast.success(
         data.sessionRevoked
-          ? `Perubahan disimpan. Sesi aktif "${editTarget.name}" telah dicabut.`
-          : `Profil "${editTarget.name}" berhasil diperbarui.`
+          ? `Perubahan disimpan. Sesi aktif "${target.name}" telah dicabut.`
+          : `Profil "${target.name}" berhasil diperbarui.`
       );
-      setEditTarget(null);
+      if (isSelf) {
+        await updateSession();
+        router.refresh();
+      }
       await loadData();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Gagal memperbarui user");
@@ -310,11 +328,13 @@ export function UsersManagementClient({
 
   async function handleResetSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!resetTarget) return;
+    if (!resetTarget || resetSubmitting) return;
 
+    const target = resetTarget;
+    const isSelf = target.id === currentUserId;
     setResetSubmitting(true);
     try {
-      const res = await fetch(`/api/users/${resetTarget.id}/reset-password`, {
+      const res = await fetch(`/api/users/${target.id}/reset-password`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -327,11 +347,19 @@ export function UsersManagementClient({
         throw new Error(data.error || "Gagal mereset password");
       }
 
+      setResetTarget(null);
+      if (isSelf) {
+        toast.success(
+          "Password Anda berhasil direset. Silakan login kembali."
+        );
+        await signOut({ callbackUrl: "/login" });
+        return;
+      }
+
       toast.success(
         data.message ||
-          `Password "${resetTarget.name}" berhasil direset & sesi aktif dicabut.`
+          `Password "${target.name}" berhasil direset & sesi aktif dicabut.`
       );
-      setResetTarget(null);
       await loadData();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Gagal mereset password");
@@ -341,12 +369,14 @@ export function UsersManagementClient({
   }
 
   async function handleToggleActiveConfirm() {
-    if (!toggleTarget) return;
+    if (!toggleTarget || toggleSubmitting) return;
 
-    const nextActive = !toggleTarget.isActive;
+    const target = toggleTarget;
+    const isSelf = target.id === currentUserId;
+    const nextActive = !target.isActive;
     setToggleSubmitting(true);
     try {
-      const res = await fetch(`/api/users/${toggleTarget.id}`, {
+      const res = await fetch(`/api/users/${target.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ isActive: nextActive }),
@@ -356,12 +386,18 @@ export function UsersManagementClient({
         throw new Error(data.error || "Gagal mengubah status akun");
       }
 
+      setToggleTarget(null);
+      if (isSelf && !nextActive) {
+        toast.success("Akun Anda telah dinonaktifkan.");
+        await signOut({ callbackUrl: "/login" });
+        return;
+      }
+
       toast.success(
         nextActive
-          ? `Akun "${toggleTarget.name}" berhasil diaktifkan kembali.`
-          : `Akun "${toggleTarget.name}" dinonaktifkan dan sesi aktifnya dicabut.`
+          ? `Akun "${target.name}" berhasil diaktifkan kembali.`
+          : `Akun "${target.name}" dinonaktifkan dan sesi aktifnya dicabut.`
       );
-      setToggleTarget(null);
       await loadData();
     } catch (err) {
       toast.error(
@@ -606,7 +642,12 @@ export function UsersManagementClient({
       </Card>
 
       {/* Dialog Tambah User */}
-      <Dialog open={createOpen} onOpenChange={setCreateOpen}>
+      <Dialog
+        open={createOpen}
+        onOpenChange={(open) => {
+          if (!createSubmitting) setCreateOpen(open);
+        }}
+      >
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>Tambah User Baru</DialogTitle>
@@ -723,7 +764,7 @@ export function UsersManagementClient({
       <Dialog
         open={Boolean(editTarget)}
         onOpenChange={(open) => {
-          if (!open) setEditTarget(null);
+          if (!open && !editSubmitting) setEditTarget(null);
         }}
       >
         <DialogContent className="sm:max-w-md">
@@ -767,6 +808,15 @@ export function UsersManagementClient({
                   terakhir.
                 </p>
               )}
+              {editTarget &&
+                editTarget.id === currentUserId &&
+                editRole !== editTarget.role && (
+                  <p className="text-xs text-amber-600 flex items-center gap-1 mt-1">
+                    <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
+                    Mengubah role akun Anda sendiri akan langsung mengeluarkan
+                    Anda ke halaman login.
+                  </p>
+                )}
             </div>
 
             <DialogFooter>
@@ -790,7 +840,7 @@ export function UsersManagementClient({
       <Dialog
         open={Boolean(resetTarget)}
         onOpenChange={(open) => {
-          if (!open) setResetTarget(null);
+          if (!open && !resetSubmitting) setResetTarget(null);
         }}
       >
         <DialogContent className="sm:max-w-md">
@@ -848,7 +898,7 @@ export function UsersManagementClient({
       <AlertDialog
         open={Boolean(toggleTarget)}
         onOpenChange={(open) => {
-          if (!open) setToggleTarget(null);
+          if (!open && !toggleSubmitting) setToggleTarget(null);
         }}
       >
         <AlertDialogContent>
@@ -860,7 +910,9 @@ export function UsersManagementClient({
             </AlertDialogTitle>
             <AlertDialogDescription>
               {toggleTarget?.isActive
-                ? "Pengguna tidak akan bisa login dan seluruh sesi aktifnya akan dicabut dalam maksimal 1 menit."
+                ? toggleTarget.id === currentUserId
+                  ? "Anda akan menonaktifkan akun Anda sendiri dan langsung dikeluarkan dari dashboard."
+                  : "Pengguna tidak akan bisa login dan seluruh sesi aktifnya akan dicabut dalam maksimal 1 menit."
                 : "Pengguna akan kembali diizinkan login ke dashboard menggunakan kredensialnya."}
             </AlertDialogDescription>
           </AlertDialogHeader>
@@ -869,7 +921,10 @@ export function UsersManagementClient({
               Batal
             </AlertDialogCancel>
             <AlertDialogAction
-              onClick={handleToggleActiveConfirm}
+              onClick={(e) => {
+                e.preventDefault();
+                void handleToggleActiveConfirm();
+              }}
               disabled={toggleSubmitting}
             >
               {toggleSubmitting

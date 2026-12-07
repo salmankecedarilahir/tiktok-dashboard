@@ -811,7 +811,7 @@ export function ContributionPlanReportPDF({
 
                 {data.calculation.memberResults.map((m, idx) => (
                   <View
-                    key={m.name}
+                    key={`${m.name}-${idx}`}
                     style={[
                       styles.tableRow,
                       idx % 2 === 1 ? styles.tableRowAlt : {},
@@ -924,49 +924,122 @@ export function ContributionPlanReportPDF({
                   </View>
                 )}
 
+                {/* Vendor / Biaya Produksi Umum (jika ada biaya produksi di luar kontributor) */}
+                {(() => {
+                  const memberProdCostSum = data.calculation.memberResults.reduce(
+                    (sum, m) => sum + (m.productionCost || 0),
+                    0
+                  );
+                  const unassignedProdCost = Math.max(
+                    0,
+                    (data.calculation.totalProductionCost || 0) - memberProdCostSum
+                  );
+                  if (unassignedProdCost <= 0) return null;
+                  return (
+                    <View style={[styles.tableRow, styles.tableRowAlt]}>
+                      <Text style={{ ...styles.tableCell, width: "6%" }}>-</Text>
+                      <Text style={{ ...styles.tableCellBold, width: "30%" }}>
+                        Vendor / Biaya Produksi Umum
+                      </Text>
+                      <Text
+                        style={{
+                          ...styles.tableCell,
+                          width: "16%",
+                          textAlign: "center",
+                        }}
+                      >
+                        -
+                      </Text>
+                      <Text
+                        style={{
+                          ...styles.tableCell,
+                          width: "16%",
+                          textAlign: "right",
+                        }}
+                      >
+                        -
+                      </Text>
+                      <Text
+                        style={{
+                          ...styles.tableCell,
+                          width: "16%",
+                          textAlign: "right",
+                        }}
+                      >
+                        +{formatRupiah(unassignedProdCost)}
+                      </Text>
+                      <Text
+                        style={{
+                          ...styles.tableCellBold,
+                          width: "16%",
+                          textAlign: "right",
+                          color: COLORS.primary,
+                        }}
+                      >
+                        {formatRupiah(unassignedProdCost)}
+                      </Text>
+                    </View>
+                  );
+                })()}
+
                 {/* Table Footer Total */}
-                <View style={styles.tableFooterRow}>
-                  <Text style={{ ...styles.tableHeaderCell, width: "36%" }}>
-                    Total Keseluruhan
-                  </Text>
-                  <Text
-                    style={{
-                      ...styles.tableHeaderCell,
-                      width: "16%",
-                      textAlign: "center",
-                    }}
-                  >
-                    100%
-                  </Text>
-                  <Text
-                    style={{
-                      ...styles.tableHeaderCell,
-                      width: "16%",
-                      textAlign: "right",
-                    }}
-                  >
-                    {formatRupiah(data.calculation.totalAllocatedAmount)}
-                  </Text>
-                  <Text
-                    style={{
-                      ...styles.tableHeaderCell,
-                      width: "16%",
-                      textAlign: "right",
-                    }}
-                  >
-                    +{formatRupiah(data.calculation.totalProductionCost || 0)}
-                  </Text>
-                  <Text
-                    style={{
-                      ...styles.tableHeaderCell,
-                      width: "16%",
-                      textAlign: "right",
-                      color: COLORS.primary,
-                    }}
-                  >
-                    {formatRupiah(data.calculation.totalDistributedAmount || data.totalAmount)}
-                  </Text>
-                </View>
+                {(() => {
+                  const totalPct =
+                    Math.round(
+                      (data.calculation.totalAllocatedPercentage +
+                        data.calculation.unallocatedPercentage) *
+                        10
+                    ) / 10;
+                  const totalFeeCol =
+                    data.calculation.totalAllocatedAmount +
+                    data.calculation.unallocatedAmount;
+                  const totalProdCol = data.calculation.totalProductionCost || 0;
+                  const grandTotal = totalFeeCol + totalProdCol;
+                  return (
+                    <View style={styles.tableFooterRow}>
+                      <Text style={{ ...styles.tableHeaderCell, width: "36%" }}>
+                        Total Keseluruhan
+                      </Text>
+                      <Text
+                        style={{
+                          ...styles.tableHeaderCell,
+                          width: "16%",
+                          textAlign: "center",
+                        }}
+                      >
+                        {totalPct.toFixed(1).replace(".", ",")}%
+                      </Text>
+                      <Text
+                        style={{
+                          ...styles.tableHeaderCell,
+                          width: "16%",
+                          textAlign: "right",
+                        }}
+                      >
+                        {formatRupiah(totalFeeCol)}
+                      </Text>
+                      <Text
+                        style={{
+                          ...styles.tableHeaderCell,
+                          width: "16%",
+                          textAlign: "right",
+                        }}
+                      >
+                        +{formatRupiah(totalProdCol)}
+                      </Text>
+                      <Text
+                        style={{
+                          ...styles.tableHeaderCell,
+                          width: "16%",
+                          textAlign: "right",
+                          color: COLORS.primary,
+                        }}
+                      >
+                        {formatRupiah(grandTotal)}
+                      </Text>
+                    </View>
+                  );
+                })()}
               </>
             ) : (
               <>
@@ -997,7 +1070,7 @@ export function ContributionPlanReportPDF({
 
                 {data.calculation.memberResults.map((m, idx) => (
                   <View
-                    key={m.name}
+                    key={`${m.name}-${idx}`}
                     style={[
                       styles.tableRow,
                       idx % 2 === 1 ? styles.tableRowAlt : {},
@@ -1071,30 +1144,43 @@ export function ContributionPlanReportPDF({
                 )}
 
                 {/* Table Footer Total */}
-                <View style={styles.tableFooterRow}>
-                  <Text style={{ ...styles.tableHeaderCell, width: "50%" }}>
-                    Total Keseluruhan
-                  </Text>
-                  <Text
-                    style={{
-                      ...styles.tableHeaderCell,
-                      width: "25%",
-                      textAlign: "right",
-                    }}
-                  >
-                    100%
-                  </Text>
-                  <Text
-                    style={{
-                      ...styles.tableHeaderCell,
-                      width: "25%",
-                      textAlign: "right",
-                      color: COLORS.primary,
-                    }}
-                  >
-                    {formatRupiah(data.totalAmount)}
-                  </Text>
-                </View>
+                {(() => {
+                  const totalPct =
+                    Math.round(
+                      (data.calculation.totalAllocatedPercentage +
+                        data.calculation.unallocatedPercentage) *
+                        10
+                    ) / 10;
+                  const totalAmt =
+                    data.calculation.totalAllocatedAmount +
+                    data.calculation.unallocatedAmount;
+                  return (
+                    <View style={styles.tableFooterRow}>
+                      <Text style={{ ...styles.tableHeaderCell, width: "50%" }}>
+                        Total Keseluruhan
+                      </Text>
+                      <Text
+                        style={{
+                          ...styles.tableHeaderCell,
+                          width: "25%",
+                          textAlign: "right",
+                        }}
+                      >
+                        {totalPct.toFixed(1).replace(".", ",")}%
+                      </Text>
+                      <Text
+                        style={{
+                          ...styles.tableHeaderCell,
+                          width: "25%",
+                          textAlign: "right",
+                          color: COLORS.primary,
+                        }}
+                      >
+                        {formatRupiah(totalAmt)}
+                      </Text>
+                    </View>
+                  );
+                })()}
               </>
             )}
           </View>
@@ -1165,7 +1251,7 @@ export function ContributionPlanReportPDF({
 
               return (
                 <View
-                  key={t.orderNumber}
+                  key={`${t.orderNumber}-${idx}`}
                   style={[
                     styles.tableRow,
                     idx % 2 === 1 ? styles.tableRowAlt : {},

@@ -4,6 +4,7 @@ import { renderToStream } from "@react-pdf/renderer";
 import { prisma } from "@/lib/prisma";
 import { createLogger } from "@/lib/logger";
 import { withAuth } from "@/lib/authz";
+import { uuidSchema } from "@/lib/master-data-server";
 import {
   ContributionPlanReportPDF,
   ContributionPlanReportData,
@@ -20,6 +21,7 @@ export const GET = withAuth<{ id: string }>(
   "contribution:write",
   async (_req: NextRequest, { params }) => {
     const { id } = await params;
+    uuidSchema.parse(id);
 
     const plan = await prisma.contributionPlan.findUnique({
       where: { id },
@@ -110,6 +112,7 @@ export const GET = withAuth<{ id: string }>(
       headers: {
         "Content-Type": "application/pdf",
         "Content-Disposition": `attachment; filename="${filename}"`,
+        "Cache-Control": "private, no-store",
       },
     });
   },

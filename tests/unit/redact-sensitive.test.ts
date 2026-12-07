@@ -59,6 +59,9 @@ function makeSession(role: Role): Session {
 }
 
 const now = new Date("2026-12-07T00:00:00Z");
+const VALID_BRIEF_ID = "11111111-1111-4111-8111-111111111111";
+const VALID_CAMPAIGN_ID = "22222222-2222-4222-8222-222222222222";
+const VALID_PLAN_ID = "33333333-3333-4333-8333-333333333333";
 
 describe("redact helpers (#15)", () => {
   it("strips customPrice and internalNotes from brief for VIEWER or missing role, keeps for ADMIN/EDITOR", () => {
@@ -177,7 +180,7 @@ describe("API sensitive data redaction (#15)", () => {
   });
 
   const sampleBriefRow = {
-    id: "b-1",
+    id: VALID_BRIEF_ID,
     brandId: "brand-1",
     brandName: "Acme",
     brand: { id: "brand-1", name: "Acme", logoUrl: null, isActive: true },
@@ -235,8 +238,8 @@ describe("API sensitive data redaction (#15)", () => {
     mockPrisma.brief.findUnique.mockResolvedValue(sampleBriefRow);
 
     mockAuth.mockResolvedValue(makeSession("VIEWER"));
-    const viewerRes = await briefByIdGet(new NextRequest("http://localhost/api/briefs/b-1"), {
-      params: Promise.resolve({ id: "b-1" }),
+    const viewerRes = await briefByIdGet(new NextRequest(`http://localhost/api/briefs/${VALID_BRIEF_ID}`), {
+      params: Promise.resolve({ id: VALID_BRIEF_ID }),
     });
     expect(viewerRes.status).toBe(200);
     const viewerJson = await viewerRes.json();
@@ -244,8 +247,8 @@ describe("API sensitive data redaction (#15)", () => {
     expect("internalNotes" in viewerJson.brief).toBe(false);
 
     mockAuth.mockResolvedValue(makeSession("EDITOR"));
-    const editorRes = await briefByIdGet(new NextRequest("http://localhost/api/briefs/b-1"), {
-      params: Promise.resolve({ id: "b-1" }),
+    const editorRes = await briefByIdGet(new NextRequest(`http://localhost/api/briefs/${VALID_BRIEF_ID}`), {
+      params: Promise.resolve({ id: VALID_BRIEF_ID }),
     });
     const editorJson = await editorRes.json();
     expect(editorJson.brief.customPrice).toBe(12_000_000);
@@ -254,7 +257,7 @@ describe("API sensitive data redaction (#15)", () => {
 
   it("GET /api/campaigns/[id] redacts contributionPlan.totalAmount for VIEWER, preserves for ADMIN/EDITOR", async () => {
     mockPrisma.campaign.findUnique.mockResolvedValue({
-      id: "c-1",
+      id: VALID_CAMPAIGN_ID,
       brandId: "brand-1",
       brandName: "Acme",
       brandLogoUrl: null,
@@ -269,7 +272,7 @@ describe("API sensitive data redaction (#15)", () => {
       brief: null,
       videos: [],
       contributionPlan: {
-        id: "cp-1",
+        id: VALID_PLAN_ID,
         title: "Plan Launch",
         status: "ACTIVE",
         totalAmount: BigInt(9_000_000),
@@ -280,8 +283,8 @@ describe("API sensitive data redaction (#15)", () => {
     });
 
     mockAuth.mockResolvedValue(makeSession("VIEWER"));
-    const viewerRes = await campaignByIdGet(new NextRequest("http://localhost/api/campaigns/c-1"), {
-      params: Promise.resolve({ id: "c-1" }),
+    const viewerRes = await campaignByIdGet(new NextRequest(`http://localhost/api/campaigns/${VALID_CAMPAIGN_ID}`), {
+      params: Promise.resolve({ id: VALID_CAMPAIGN_ID }),
     });
     expect(viewerRes.status).toBe(200);
     const viewerJson = await viewerRes.json();
@@ -289,8 +292,8 @@ describe("API sensitive data redaction (#15)", () => {
     expect("totalAmount" in viewerJson.campaign.contributionPlan).toBe(false);
 
     mockAuth.mockResolvedValue(makeSession("ADMIN"));
-    const adminRes = await campaignByIdGet(new NextRequest("http://localhost/api/campaigns/c-1"), {
-      params: Promise.resolve({ id: "c-1" }),
+    const adminRes = await campaignByIdGet(new NextRequest(`http://localhost/api/campaigns/${VALID_CAMPAIGN_ID}`), {
+      params: Promise.resolve({ id: VALID_CAMPAIGN_ID }),
     });
     const adminJson = await adminRes.json();
     expect(adminJson.campaign.contributionPlan.totalAmount).toBe(9_000_000);
@@ -298,7 +301,7 @@ describe("API sensitive data redaction (#15)", () => {
 
   it("GET /api/inhouse/contributions & [id] redact financial fields for VIEWER, preserve for ADMIN/EDITOR", async () => {
     const samplePlan = {
-      id: "cp-1",
+      id: VALID_PLAN_ID,
       campaignId: null,
       title: "Plan Ramadan",
       brandId: "brand-1",
@@ -315,7 +318,7 @@ describe("API sensitive data redaction (#15)", () => {
       members: [
         {
           id: "m-1",
-          planId: "cp-1",
+          planId: VALID_PLAN_ID,
           staffId: "s-1",
           userId: "u-1",
           teamRoleId: "tr-1",
@@ -326,7 +329,7 @@ describe("API sensitive data redaction (#15)", () => {
       tasks: [
         {
           id: "t-1",
-          planId: "cp-1",
+          planId: VALID_PLAN_ID,
           orderNumber: 1,
           title: "Shooting",
           weight: 100,
@@ -339,7 +342,7 @@ describe("API sensitive data redaction (#15)", () => {
       productionCosts: [
         {
           id: "pc-1",
-          planId: "cp-1",
+          planId: VALID_PLAN_ID,
           notes: "Transport",
           totalAmount: BigInt(1_000_000),
           costSplits: [
@@ -371,8 +374,8 @@ describe("API sensitive data redaction (#15)", () => {
 
     // Detail as VIEWER
     const detailRes = await contributionByIdGet(
-      new NextRequest("http://localhost/api/inhouse/contributions/cp-1"),
-      { params: Promise.resolve({ id: "cp-1" }) }
+      new NextRequest(`http://localhost/api/inhouse/contributions/${VALID_PLAN_ID}`),
+      { params: Promise.resolve({ id: VALID_PLAN_ID }) }
     );
     expect(detailRes.status).toBe(200);
     const detailJson = await detailRes.json();
@@ -387,8 +390,8 @@ describe("API sensitive data redaction (#15)", () => {
     // Detail as EDITOR (full data regression check)
     mockAuth.mockResolvedValue(makeSession("EDITOR"));
     const editorRes = await contributionByIdGet(
-      new NextRequest("http://localhost/api/inhouse/contributions/cp-1"),
-      { params: Promise.resolve({ id: "cp-1" }) }
+      new NextRequest(`http://localhost/api/inhouse/contributions/${VALID_PLAN_ID}`),
+      { params: Promise.resolve({ id: VALID_PLAN_ID }) }
     );
     expect(editorRes.status).toBe(200);
     const editorJson = await editorRes.json();
@@ -400,7 +403,7 @@ describe("API sensitive data redaction (#15)", () => {
 
   it("enforces finalized DELETE matrix (#15 Opsi B): ADMIN & EDITOR allowed, VIEWER 403", async () => {
     mockPrisma.brief.delete.mockResolvedValue({});
-    mockPrisma.campaign.findUnique.mockResolvedValue({ id: "c-1", brand: { name: "Acme" } });
+    mockPrisma.campaign.findUnique.mockResolvedValue({ id: VALID_CAMPAIGN_ID, brand: { name: "Acme" } });
     mockPrisma.campaign.delete.mockResolvedValue({});
     mockPrisma.contributionPlan.delete.mockResolvedValue({});
 
@@ -408,24 +411,24 @@ describe("API sensitive data redaction (#15)", () => {
       mockAuth.mockResolvedValue(makeSession(role));
       expect(
         (
-          await briefByIdDelete(new NextRequest("http://localhost/api/briefs/b-1", { method: "DELETE" }), {
-            params: Promise.resolve({ id: "b-1" }),
+          await briefByIdDelete(new NextRequest(`http://localhost/api/briefs/${VALID_BRIEF_ID}`, { method: "DELETE" }), {
+            params: Promise.resolve({ id: VALID_BRIEF_ID }),
           })
         ).status
       ).toBe(200);
       expect(
         (
           await campaignByIdDelete(
-            new NextRequest("http://localhost/api/campaigns/c-1", { method: "DELETE" }),
-            { params: Promise.resolve({ id: "c-1" }) }
+            new NextRequest(`http://localhost/api/campaigns/${VALID_CAMPAIGN_ID}`, { method: "DELETE" }),
+            { params: Promise.resolve({ id: VALID_CAMPAIGN_ID }) }
           )
         ).status
       ).toBe(200);
       expect(
         (
           await contributionByIdDelete(
-            new NextRequest("http://localhost/api/inhouse/contributions/cp-1", { method: "DELETE" }),
-            { params: Promise.resolve({ id: "cp-1" }) }
+            new NextRequest(`http://localhost/api/inhouse/contributions/${VALID_PLAN_ID}`, { method: "DELETE" }),
+            { params: Promise.resolve({ id: VALID_PLAN_ID }) }
           )
         ).status
       ).toBe(200);
@@ -434,24 +437,24 @@ describe("API sensitive data redaction (#15)", () => {
     mockAuth.mockResolvedValue(makeSession("VIEWER"));
     expect(
       (
-        await briefByIdDelete(new NextRequest("http://localhost/api/briefs/b-1", { method: "DELETE" }), {
-          params: Promise.resolve({ id: "b-1" }),
+        await briefByIdDelete(new NextRequest(`http://localhost/api/briefs/${VALID_BRIEF_ID}`, { method: "DELETE" }), {
+          params: Promise.resolve({ id: VALID_BRIEF_ID }),
         })
       ).status
     ).toBe(403);
     expect(
       (
         await campaignByIdDelete(
-          new NextRequest("http://localhost/api/campaigns/c-1", { method: "DELETE" }),
-          { params: Promise.resolve({ id: "c-1" }) }
+          new NextRequest(`http://localhost/api/campaigns/${VALID_CAMPAIGN_ID}`, { method: "DELETE" }),
+          { params: Promise.resolve({ id: VALID_CAMPAIGN_ID }) }
         )
       ).status
     ).toBe(403);
     expect(
       (
         await contributionByIdDelete(
-          new NextRequest("http://localhost/api/inhouse/contributions/cp-1", { method: "DELETE" }),
-          { params: Promise.resolve({ id: "cp-1" }) }
+          new NextRequest(`http://localhost/api/inhouse/contributions/${VALID_PLAN_ID}`, { method: "DELETE" }),
+          { params: Promise.resolve({ id: VALID_PLAN_ID }) }
         )
       ).status
     ).toBe(403);

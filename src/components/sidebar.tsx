@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-import { signOut } from "next-auth/react";
+import { signOut, useSession } from "next-auth/react";
 import {
   LayoutDashboard,
   Megaphone,
@@ -49,6 +49,8 @@ function roleBadgeVariant(role: Role): "default" | "secondary" | "outline" {
 }
 
 export function Sidebar({ user }: { user: Session["user"] }) {
+  const { data: liveSession } = useSession();
+  const activeUser = liveSession?.user ?? user;
   const pathname = usePathname();
   const [briefStats, setBriefStats] = useState<BriefStats>({ active: 0 });
   const [pwDialogOpen, setPwDialogOpen] = useState(false);
@@ -91,7 +93,7 @@ export function Sidebar({ user }: { user: Session["user"] }) {
   ];
 
   const navItems = allNavItems.filter(
-    (item) => !item.permission || can(user.role, item.permission)
+    (item) => !item.permission || can(activeUser.role, item.permission)
   );
 
   function isActive(href: string): boolean {
@@ -153,13 +155,13 @@ export function Sidebar({ user }: { user: Session["user"] }) {
       <div className="border-t p-3 space-y-2">
         <div className="flex items-center gap-3 px-1 pb-1">
           <div className="h-9 w-9 rounded-full bg-primary/10 text-primary flex items-center justify-center text-sm font-semibold shrink-0">
-            {initialsFromName(user.name)}
+            {initialsFromName(activeUser.name)}
           </div>
           <div className="min-w-0 flex-1">
-            <div className="text-sm font-medium truncate">{user.name ?? "User"}</div>
+            <div className="text-sm font-medium truncate">{activeUser.name ?? "User"}</div>
             <div className="mt-0.5">
-              <Badge variant={roleBadgeVariant(user.role)} className="text-[10px]">
-                {user.role}
+              <Badge variant={roleBadgeVariant(activeUser.role)} className="text-[10px]">
+                {activeUser.role}
               </Badge>
             </div>
           </div>

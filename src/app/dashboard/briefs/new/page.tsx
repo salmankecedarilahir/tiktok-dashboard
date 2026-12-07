@@ -14,24 +14,29 @@ import {
   MasterMultiCombobox,
 } from "@/components/master/master-combobox";
 
+function getJakartaDateString(): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Jakarta",
+  }).format(new Date());
+}
+
 export default function NewBriefPage() {
   const router = useRouter();
   const canCreateMaster = usePermission("master:write");
-  const today = new Date().toISOString().split("T")[0] ?? "";
 
   const [saving, setSaving] = useState(false);
-  const [form, setForm] = useState({
+  const [form, setForm] = useState(() => ({
     brandId: null as string | null,
     brandName: "",
     brandContactId: null as string | null,
     brandContactLabel: "",
-    inquiryDate: today,
+    inquiryDate: getJakartaDateString(),
     leadSourceId: null as string | null,
     leadSourceLabel: "",
     staffIds: [] as string[],
     staffItems: [] as Array<{ id: string; name: string }>,
     internalNotes: "",
-  });
+  }));
 
   async function handleSubmit() {
     if (!form.brandId) {
@@ -59,7 +64,7 @@ export default function NewBriefPage() {
         }),
       });
 
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || "Failed to create");
 
       toast.success("Brief created");

@@ -15,7 +15,7 @@ export default async function LoginPage({
   const safeCallbackUrl = sanitizeCallbackUrl(params?.callbackUrl);
 
   const session = await auth();
-  if (session?.user) {
+  if (session?.user?.id && session.user.role) {
     redirect(safeCallbackUrl);
   }
 

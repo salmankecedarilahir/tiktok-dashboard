@@ -324,25 +324,41 @@ describe("Master Data API (#6) — RBAC, 409 conflict, soft-delete & BigInt", ()
     expect(hardBody.referenceCount).toBe(0);
     expect(mockPrisma.package.delete).toHaveBeenCalledWith({ where: { id: UUID_2 } });
 
-    // Staff linked to User -> always soft delete to keep 1:1 User-Staff intact
+    // Staff linked to User -> reject direct delete/deactivation with 400 (must manage via User Management)
     mockPrisma.staff.findUnique.mockResolvedValueOnce({
       id: UUID_3,
       name: "Salman",
       userId: UUID_4,
       _count: { briefAssignments: 0, contributionMembers: 0 },
     });
+    const linkedStaffRes = await staffDelete(
+      new NextRequest(`http://localhost/api/master/staff/${UUID_3}`, { method: "DELETE" }),
+      { params: Promise.resolve({ id: UUID_3 }) }
+    );
+    expect(linkedStaffRes.status).toBe(400);
+    expect(mockPrisma.staff.delete).not.toHaveBeenCalled();
+    expect(mockPrisma.staff.update).not.toHaveBeenCalled();
+
+    // Unlinked Staff referenced by a brief -> soft delete
+    mockPrisma.staff.findUnique.mockResolvedValueOnce({
+      id: UUID_5,
+      name: "Freelance Editor",
+      userId: null,
+      _count: { briefAssignments: 1, contributionMembers: 0 },
+    });
     mockPrisma.staff.update.mockResolvedValueOnce({
-      id: UUID_3,
-      name: "Salman",
+      id: UUID_5,
+      name: "Freelance Editor",
       isActive: false,
       createdAt: now,
       updatedAt: now,
     });
     const staffSoftRes = await staffDelete(
-      new NextRequest(`http://localhost/api/master/staff/${UUID_3}`, { method: "DELETE" }),
-      { params: Promise.resolve({ id: UUID_3 }) }
+      new NextRequest(`http://localhost/api/master/staff/${UUID_5}`, { method: "DELETE" }),
+      { params: Promise.resolve({ id: UUID_5 }) }
     );
     const staffSoftBody = await staffSoftRes.json();
+    expect(staffSoftRes.status).toBe(200);
     expect(staffSoftBody.softDeleted).toBe(true);
     expect(mockPrisma.staff.delete).not.toHaveBeenCalled();
   });

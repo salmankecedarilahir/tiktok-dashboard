@@ -53,6 +53,10 @@ export const PATCH = withAuth<{ id: string }>(
       const parsed = updateUserSchema.parse(body);
 
       const result = await prisma.$transaction(async (tx) => {
+        // Kunci transaksi global untuk mencegah write-skew race condition
+        // saat 2 request konkuren menurunkan/menonaktifkan 2 ADMIN aktif terakhir.
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('active_admin_guard'))`;
+
         const target = await tx.user.findUnique({
           where: { id },
           select: MANAGED_USER_SELECT,
@@ -139,7 +143,7 @@ export const PATCH = withAuth<{ id: string }>(
           },
           sessionRevoked: shouldRevoke,
         };
-      });
+      }, { maxWait: 10_000, timeout: 20_000 });
 
       log.info(
         {
