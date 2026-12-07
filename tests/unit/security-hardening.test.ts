@@ -188,7 +188,7 @@ describe("login rate limiter", () => {
 
 describe("proxy.ts migration", () => {
   it("exports proxy handler and /dashboard/:path* matcher", async () => {
-    const proxyModule = await import("../../proxy");
+    const proxyModule = await import("@/proxy");
     expect(typeof proxyModule.proxy).toBe("function");
     expect(proxyModule.default).toBe(proxyModule.proxy);
     expect(proxyModule.config.matcher).toEqual(["/dashboard/:path*"]);
