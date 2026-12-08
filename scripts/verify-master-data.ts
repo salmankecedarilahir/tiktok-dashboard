@@ -26,10 +26,35 @@ import {
 } from "../src/lib/contribution-template";
 import { splitCommaNames } from "../src/lib/master-data-normalize";
 
-const prisma = new PrismaClient();
+const prisma = new PrismaClient(
+  process.env.DIRECT_URL ? { datasourceUrl: process.env.DIRECT_URL } : undefined
+);
 
 const countResultSchema = z.object({
   cnt: z.coerce.number().int().nonnegative(),
+});
+
+const baseCountsSchema = z.object({
+  users_total: z.coerce.number().int().nonnegative(),
+  users_without_staff: z.coerce.number().int().nonnegative(),
+  staff_linked_to_users: z.coerce.number().int().nonnegative(),
+  staff_total: z.coerce.number().int().nonnegative(),
+  staff_internal: z.coerce.number().int().nonnegative(),
+  staff_external: z.coerce.number().int().nonnegative(),
+  brands: z.coerce.number().int().nonnegative(),
+  brand_contacts: z.coerce.number().int().nonnegative(),
+  packages: z.coerce.number().int().nonnegative(),
+  lead_sources: z.coerce.number().int().nonnegative(),
+  team_roles: z.coerce.number().int().nonnegative(),
+  brief_assignees: z.coerce.number().int().nonnegative(),
+  contribution_task_assignees: z.coerce.number().int().nonnegative(),
+  contribution_production_cost_splits: z.coerce.number().int().nonnegative(),
+  members_staff_null: z.coerce.number().int().nonnegative(),
+});
+
+const postContractNullFkSchema = z.object({
+  briefs_brand_null: z.coerce.number().int().nonnegative(),
+  campaigns_brand_null: z.coerce.number().int().nonnegative(),
 });
 
 const columnMetaSchema = z.object({
@@ -176,53 +201,53 @@ async function main() {
     );
     const isContractApplied = presentLegacyColumns.length === 0;
 
-    // Invarian 1:1 User <-> Staff
-    const usersTotal = await queryCount(tx, sql`SELECT COUNT(*)::int AS cnt FROM users`);
-    const usersWithoutStaff = await queryCount(
-      tx,
-      sql`
-        SELECT COUNT(*)::int AS cnt
-        FROM users u
-        LEFT JOIN staff s ON s.user_id = u.id
-        WHERE s.id IS NULL
+    // Invarian 1:1 User <-> Staff + ringkasan tabel dalam 1 round-trip
+    const [baseCounts] = baseCountsSchema.array().min(1).parse(
+      await tx.$queryRaw`
+        SELECT
+          (SELECT COUNT(*)::int FROM users) AS users_total,
+          (
+            SELECT COUNT(*)::int
+            FROM users u
+            LEFT JOIN staff s ON s.user_id = u.id
+            WHERE s.id IS NULL
+          ) AS users_without_staff,
+          (SELECT COUNT(*)::int FROM staff WHERE user_id IS NOT NULL) AS staff_linked_to_users,
+          (SELECT COUNT(*)::int FROM staff) AS staff_total,
+          (SELECT COUNT(*)::int FROM staff WHERE type = 'INTERNAL') AS staff_internal,
+          (SELECT COUNT(*)::int FROM staff WHERE type = 'EXTERNAL') AS staff_external,
+          (SELECT COUNT(*)::int FROM brands) AS brands,
+          (SELECT COUNT(*)::int FROM brand_contacts) AS brand_contacts,
+          (SELECT COUNT(*)::int FROM packages) AS packages,
+          (SELECT COUNT(*)::int FROM lead_sources) AS lead_sources,
+          (SELECT COUNT(*)::int FROM team_roles) AS team_roles,
+          (SELECT COUNT(*)::int FROM brief_assignees) AS brief_assignees,
+          (SELECT COUNT(*)::int FROM contribution_task_assignees) AS contribution_task_assignees,
+          (SELECT COUNT(*)::int FROM contribution_production_cost_splits) AS contribution_production_cost_splits,
+          (SELECT COUNT(*)::int FROM contribution_plan_members WHERE staff_id IS NULL) AS members_staff_null
       `
     );
-    const staffLinkedToUsers = await queryCount(
-      tx,
-      sql`SELECT COUNT(*)::int AS cnt FROM staff WHERE user_id IS NOT NULL`
-    );
+
+    const usersTotal = baseCounts!.users_total;
+    const usersWithoutStaff = baseCounts!.users_without_staff;
+    const staffLinkedToUsers = baseCounts!.staff_linked_to_users;
 
     const counts = {
       users: usersTotal,
-      staffTotal: await queryCount(tx, sql`SELECT COUNT(*)::int AS cnt FROM staff`),
-      staffInternal: await queryCount(
-        tx,
-        sql`SELECT COUNT(*)::int AS cnt FROM staff WHERE type = 'INTERNAL'`
-      ),
-      staffExternal: await queryCount(
-        tx,
-        sql`SELECT COUNT(*)::int AS cnt FROM staff WHERE type = 'EXTERNAL'`
-      ),
-      brands: await queryCount(tx, sql`SELECT COUNT(*)::int AS cnt FROM brands`),
-      brandContacts: await queryCount(tx, sql`SELECT COUNT(*)::int AS cnt FROM brand_contacts`),
-      packages: await queryCount(tx, sql`SELECT COUNT(*)::int AS cnt FROM packages`),
-      leadSources: await queryCount(tx, sql`SELECT COUNT(*)::int AS cnt FROM lead_sources`),
-      teamRoles: await queryCount(tx, sql`SELECT COUNT(*)::int AS cnt FROM team_roles`),
-      briefAssignees: await queryCount(tx, sql`SELECT COUNT(*)::int AS cnt FROM brief_assignees`),
-      contributionTaskAssignees: await queryCount(
-        tx,
-        sql`SELECT COUNT(*)::int AS cnt FROM contribution_task_assignees`
-      ),
-      contributionProductionCostSplits: await queryCount(
-        tx,
-        sql`SELECT COUNT(*)::int AS cnt FROM contribution_production_cost_splits`
-      ),
+      staffTotal: baseCounts!.staff_total,
+      staffInternal: baseCounts!.staff_internal,
+      staffExternal: baseCounts!.staff_external,
+      brands: baseCounts!.brands,
+      brandContacts: baseCounts!.brand_contacts,
+      packages: baseCounts!.packages,
+      leadSources: baseCounts!.lead_sources,
+      teamRoles: baseCounts!.team_roles,
+      briefAssignees: baseCounts!.brief_assignees,
+      contributionTaskAssignees: baseCounts!.contribution_task_assignees,
+      contributionProductionCostSplits: baseCounts!.contribution_production_cost_splits,
     };
 
-    const membersStaffNullCount = await queryCount(
-      tx,
-      sql`SELECT COUNT(*)::int AS cnt FROM contribution_plan_members WHERE staff_id IS NULL`
-    );
+    const membersStaffNullCount = baseCounts!.members_staff_null;
 
     // Validasi perhitungan ID-based pada seluruh ContributionPlan (aman hanya bila staff_id tidak NULL)
     let plansChecked = 0;
@@ -331,9 +356,17 @@ async function main() {
         };
       });
 
+      const [postNullFk] = postContractNullFkSchema.array().min(1).parse(
+        await tx.$queryRaw`
+          SELECT
+            (SELECT COUNT(*)::int FROM briefs WHERE brand_id IS NULL) AS briefs_brand_null,
+            (SELECT COUNT(*)::int FROM campaigns WHERE brand_id IS NULL) AS campaigns_brand_null
+        `
+      );
+
       const nullFkGaps = {
-        briefsBrandNull: await queryCount(tx, sql`SELECT COUNT(*)::int AS cnt FROM briefs WHERE brand_id IS NULL`),
-        campaignsBrandNull: await queryCount(tx, sql`SELECT COUNT(*)::int AS cnt FROM campaigns WHERE brand_id IS NULL`),
+        briefsBrandNull: postNullFk!.briefs_brand_null,
+        campaignsBrandNull: postNullFk!.campaigns_brand_null,
         membersStaffNull: membersStaffNullCount,
       };
 
@@ -453,7 +486,7 @@ async function main() {
       plansChecked,
       calculationErrors,
     };
-  }, { maxWait: 10_000, timeout: 60_000 });
+  }, { isolationLevel: "RepeatableRead", maxWait: 10_000, timeout: 60_000 });
 
   if (summary.mode === "pre-expand") {
     console.log(

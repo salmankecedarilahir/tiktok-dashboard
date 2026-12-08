@@ -22,7 +22,9 @@ import {
   splitCommaNames,
 } from "../src/lib/master-data-normalize";
 
-const prisma = new PrismaClient();
+const prisma = new PrismaClient(
+  process.env.DIRECT_URL ? { datasourceUrl: process.env.DIRECT_URL } : undefined
+);
 
 const distinctCountRowSchema = z.object({
   raw_value: z.string(),
@@ -374,7 +376,7 @@ async function runAudit() {
       unmatchedTaskAssignees,
       unmatchedCostSplits,
     };
-  });
+  }, { isolationLevel: "RepeatableRead", maxWait: 10_000, timeout: 60_000 });
 }
 
 async function main() {
