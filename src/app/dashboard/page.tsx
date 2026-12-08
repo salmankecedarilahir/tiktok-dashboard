@@ -1,8 +1,11 @@
 import { Suspense } from "react";
+import { redirect } from "next/navigation";
 import { formatDistanceToNow } from "date-fns";
 import { id as idLocale } from "date-fns/locale";
 
 import { requirePagePermission } from "@/lib/page-auth";
+import { SHOW_OVERVIEW_PAGE } from "@/lib/feature-flags";
+import { DEFAULT_LOGIN_REDIRECT } from "@/lib/safe-callback-url";
 import { getTopVideos } from "@/lib/ranking";
 import { getAllRecommendations } from "@/lib/recommendations";
 import { prisma } from "@/lib/prisma";
@@ -27,6 +30,9 @@ async function getLastScrape() {
 
 export default async function DashboardPage() {
   const session = await requirePagePermission("analytics:read");
+  if (!SHOW_OVERVIEW_PAGE) {
+    redirect(DEFAULT_LOGIN_REDIRECT);
+  }
   const [topVideos, recommendations, lastScrape] = await Promise.all([
     getTopVideos(10),
     getAllRecommendations(),

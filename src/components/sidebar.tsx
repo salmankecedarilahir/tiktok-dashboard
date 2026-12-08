@@ -24,7 +24,9 @@ import type { Role } from "@prisma/client";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ChangePasswordDialog } from "@/components/dashboard/change-password-dialog";
+import { SHOW_OVERVIEW_PAGE } from "@/lib/feature-flags";
 import { can, ROLE_BADGE_VARIANT, type Permission } from "@/lib/permissions";
+import { DEFAULT_LOGIN_REDIRECT } from "@/lib/safe-callback-url";
 
 interface BriefStats {
   active: number;
@@ -72,7 +74,9 @@ export function Sidebar({ user }: { user: Session["user"] }) {
   }, [pathname]);
 
   const allNavItems: NavItem[] = [
-    { label: "Overview", href: "/dashboard", icon: LayoutDashboard },
+    ...(SHOW_OVERVIEW_PAGE
+      ? [{ label: "Overview", href: "/dashboard", icon: LayoutDashboard }]
+      : []),
     {
       label: "Briefs",
       href: "/dashboard/briefs",
@@ -105,7 +109,10 @@ export function Sidebar({ user }: { user: Session["user"] }) {
   return (
     <aside className="w-64 shrink-0 border-r bg-background flex flex-col h-screen sticky top-0">
       <div className="p-6 border-b">
-        <Link href="/dashboard" className="flex items-center gap-2">
+        <Link
+          href={SHOW_OVERVIEW_PAGE ? "/dashboard" : DEFAULT_LOGIN_REDIRECT}
+          className="flex items-center gap-2"
+        >
           <div className="h-8 w-8 rounded-md bg-primary flex items-center justify-center">
             <Sparkles className="h-4 w-4 text-primary-foreground" />
           </div>
