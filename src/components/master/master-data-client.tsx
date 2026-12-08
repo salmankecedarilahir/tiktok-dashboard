@@ -1,7 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { Role } from "@prisma/client";
+import {
+  getClientCache,
+  invalidateClientCachePrefix,
+  setClientCache,
+} from "@/lib/client-cache";
 import {
   Building2,
   Users,
@@ -159,15 +164,22 @@ const TABS: Array<{
   },
 ];
 
-export function MasterDataClient({ role }: { role: Role }) {
+export function MasterDataClient({
+  role,
+  initialBrands,
+}: {
+  role: Role;
+  initialBrands?: BrandItem[];
+}) {
   const canWrite = can(role, "master:write");
   const canDelete = can(role, "master:delete");
 
   const [activeTab, setActiveTab] = useState<TabKey>("brands");
   const [search, setSearch] = useState("");
   const [activeFilter, setActiveFilter] = useState<ActiveFilter>("all");
-  const [items, setItems] = useState<AnyMasterItem[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [items, setItems] = useState<AnyMasterItem[]>(initialBrands ?? []);
+  const [loading, setLoading] = useState(initialBrands === undefined);
+  const usedInitialRef = useRef(initialBrands !== undefined);
 
   // Add / Edit modal state
   const [formOpen, setFormOpen] = useState(false);
@@ -198,12 +210,34 @@ export function MasterDataClient({ role }: { role: Role }) {
 
   const currentTabMeta = TABS.find((t) => t.key === activeTab)!;
 
+  useEffect(() => {
+    if (initialBrands) {
+      setClientCache("master:brands:all:", initialBrands, 30_000);
+    }
+  }, [initialBrands]);
+
   const fetchItems = useCallback(
-    async (signal?: AbortSignal) => {
+    async (signal?: AbortSignal, options?: { force?: boolean }) => {
+      const trimmedSearch = search.trim();
+      const cacheKey = `master:${activeTab}:${activeFilter}:${trimmedSearch}`;
+      const force = options?.force ?? !signal;
+
+      if (force) {
+        invalidateClientCachePrefix("master:");
+        invalidateClientCachePrefix("combobox:");
+      } else {
+        const cached = getClientCache<AnyMasterItem[]>(cacheKey);
+        if (cached) {
+          setItems(cached);
+          setLoading(false);
+          return;
+        }
+      }
+
       setLoading(true);
       try {
         const params = new URLSearchParams();
-        if (search.trim()) params.set("q", search.trim());
+        if (trimmedSearch) params.set("q", trimmedSearch);
         if (activeFilter !== "all") params.set("active", activeFilter);
         const qs = params.toString();
         const res = await fetch(`/api/master/${activeTab}${qs ? `?${qs}` : ""}`, {
@@ -212,7 +246,9 @@ export function MasterDataClient({ role }: { role: Role }) {
         const data = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(data.error || "Gagal memuat master data");
         if (signal?.aborted) return;
-        setItems(Array.isArray(data.items) ? data.items : []);
+        const nextItems = Array.isArray(data.items) ? data.items : [];
+        setClientCache(cacheKey, nextItems, 30_000);
+        setItems(nextItems);
       } catch (err) {
         if (err instanceof DOMException && err.name === "AbortError") return;
         toast.error(err instanceof Error ? err.message : "Gagal memuat data");
@@ -225,13 +261,26 @@ export function MasterDataClient({ role }: { role: Role }) {
   );
 
   useEffect(() => {
+    if (
+      usedInitialRef.current &&
+      activeTab === "brands" &&
+      activeFilter === "all" &&
+      search === ""
+    ) {
+      usedInitialRef.current = false;
+      return;
+    }
     const controller = new AbortController();
-    const timer = window.setTimeout(() => void fetchItems(controller.signal), 150);
+    const delay = search.trim() ? 150 : 0;
+    const timer = window.setTimeout(
+      () => void fetchItems(controller.signal, { force: false }),
+      delay
+    );
     return () => {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [fetchItems]);
+  }, [fetchItems, activeTab, activeFilter, search]);
 
   const fetchBrandContacts = useCallback(async (brandId: string) => {
     setContactsLoading(true);

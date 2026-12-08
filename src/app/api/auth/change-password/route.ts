@@ -6,6 +6,7 @@ import { prisma } from "@/lib/prisma";
 import { createLogger } from "@/lib/logger";
 import { withAuth } from "@/lib/authz";
 import { newPasswordSchema } from "@/lib/password-policy";
+import { invalidateSessionUserCache } from "@/lib/session-validation";
 import {
   checkPasswordChangeRateLimit,
   recordPasswordChangeFailure,
@@ -86,6 +87,8 @@ export const POST = withAuth(
         tokenVersion: { increment: 1 },
       },
     });
+
+    invalidateSessionUserCache(user.id);
 
     log.info({ email: user.email }, "change-password: success and revoked old sessions");
     return NextResponse.json({

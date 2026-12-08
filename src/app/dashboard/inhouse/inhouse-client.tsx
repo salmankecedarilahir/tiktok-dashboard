@@ -1,8 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Download, FileText, Loader2 } from "lucide-react";
 import { toast } from "sonner";
+import {
+  getClientCache,
+  invalidateClientCachePrefix,
+  setClientCache,
+} from "@/lib/client-cache";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -82,16 +87,19 @@ interface InhouseResponse {
 export function InhouseClient({
   initialMonth,
   initialYear,
+  initialData,
 }: {
   initialMonth: number;
   initialYear: number;
+  initialData?: InhouseResponse;
 }) {
   const canWrite = usePermission("inhouse:write");
   const canDelete = usePermission("inhouse:delete");
   const [month, setMonth] = useState(initialMonth);
   const [year, setYear] = useState(initialYear);
-  const [data, setData] = useState<InhouseResponse | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [data, setData] = useState<InhouseResponse | null>(initialData ?? null);
+  const [loading, setLoading] = useState(initialData === undefined);
+  const usedInitialRef = useRef(initialData !== undefined);
   const [generatingPdfFor, setGeneratingPdfFor] = useState<string | null>(null);
 
   const [editTarget, setEditTarget] = useState<InhouseVideoWithEngagement | null>(
@@ -105,8 +113,27 @@ export function InhouseClient({
     weekNumber: number;
   } | null>(null);
 
+  useEffect(() => {
+    if (initialData) {
+      setClientCache(`inhouse:${initialYear}-${initialMonth}`, initialData, 30_000);
+    }
+  }, [initialData, initialMonth, initialYear]);
+
   const load = useCallback(
-    async (signal?: AbortSignal) => {
+    async (signal?: AbortSignal, options?: { force?: boolean }) => {
+      const cacheKey = `inhouse:${year}-${month}`;
+      const force = options?.force ?? !signal;
+      if (force) {
+        invalidateClientCachePrefix("inhouse:");
+      } else {
+        const cached = getClientCache<InhouseResponse>(cacheKey);
+        if (cached) {
+          setData(cached);
+          setLoading(false);
+          return;
+        }
+      }
+
       setLoading(true);
       try {
         const res = await fetch(`/api/inhouse?month=${month}&year=${year}`, {
@@ -115,6 +142,7 @@ export function InhouseClient({
         const json = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(json.error || "Gagal memuat data");
         if (signal?.aborted) return;
+        setClientCache(cacheKey, json, 30_000);
         setData(json);
       } catch (err) {
         if (err instanceof DOMException && err.name === "AbortError") return;
@@ -127,13 +155,20 @@ export function InhouseClient({
   );
 
   useEffect(() => {
+    if (
+      usedInitialRef.current &&
+      month === initialMonth &&
+      year === initialYear
+    ) {
+      usedInitialRef.current = false;
+      return;
+    }
     const controller = new AbortController();
-    const timer = window.setTimeout(() => void load(controller.signal), 0);
+    void load(controller.signal, { force: false });
     return () => {
-      window.clearTimeout(timer);
       controller.abort();
     };
-  }, [load]);
+  }, [load, month, year, initialMonth, initialYear]);
 
   async function handleGeneratePdf(report: InhouseWeeklyReportSummary) {
     setGeneratingPdfFor(report.id);

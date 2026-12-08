@@ -13,7 +13,10 @@ import {
   recordLoginFailure,
   resetLoginRateLimit,
 } from "@/lib/login-rate-limit";
-import { revalidateJwtToken } from "@/lib/session-validation";
+import {
+  fetchSessionValidationUserCached,
+  revalidateJwtToken,
+} from "@/lib/session-validation";
 
 const log = createLogger({ module: "auth" });
 
@@ -126,17 +129,22 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         token: baseToken,
         trigger: params.trigger,
         fetchUser: (id) =>
-          prisma.user.findUnique({
-            where: { id },
-            select: {
-              id: true,
-              isActive: true,
-              tokenVersion: true,
-              role: true,
-              name: true,
-              mustChangePassword: true,
-            },
-          }),
+          fetchSessionValidationUserCached(
+            id,
+            (userId) =>
+              prisma.user.findUnique({
+                where: { id: userId },
+                select: {
+                  id: true,
+                  isActive: true,
+                  tokenVersion: true,
+                  role: true,
+                  name: true,
+                  mustChangePassword: true,
+                },
+              }),
+            { forceRefresh: params.trigger === "update" }
+          ),
       });
     },
   },

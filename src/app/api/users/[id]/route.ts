@@ -5,6 +5,7 @@ import { withAuth } from "@/lib/authz";
 import { createLogger } from "@/lib/logger";
 import { normalizeMasterName } from "@/lib/master-data-normalize";
 import { uuidSchema } from "@/lib/master-data-server";
+import { invalidateSessionUserCache } from "@/lib/session-validation";
 import {
   handleUserManagementError,
   LAST_ACTIVE_ADMIN_ERROR,
@@ -144,6 +145,8 @@ export const PATCH = withAuth<{ id: string }>(
           sessionRevoked: shouldRevoke,
         };
       }, { maxWait: 10_000, timeout: 20_000 });
+
+      invalidateSessionUserCache(id);
 
       log.info(
         {

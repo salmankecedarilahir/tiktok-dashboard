@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { withAuth } from "@/lib/authz";
 import { createLogger } from "@/lib/logger";
 import { uuidSchema } from "@/lib/master-data-server";
+import { invalidateSessionUserCache } from "@/lib/session-validation";
 import {
   handleUserManagementError,
   MANAGED_USER_SELECT,
@@ -47,6 +48,8 @@ export const POST = withAuth<{ id: string }>(
         },
         select: MANAGED_USER_SELECT,
       });
+
+      invalidateSessionUserCache(id);
 
       log.info(
         {

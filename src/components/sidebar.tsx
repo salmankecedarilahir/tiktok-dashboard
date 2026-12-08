@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { signOut, useSession } from "next-auth/react";
 import {
   LayoutDashboard,
@@ -50,14 +50,41 @@ function roleBadgeVariant(role: Role): "default" | "secondary" | "outline" {
   return ROLE_BADGE_VARIANT[role] ?? "outline";
 }
 
-export function Sidebar({ user }: { user: Session["user"] }) {
+export function Sidebar({
+  user,
+  initialActiveBriefs,
+}: {
+  user: Session["user"];
+  initialActiveBriefs?: number;
+}) {
   const { data: liveSession } = useSession();
   const activeUser = liveSession?.user ?? user;
   const pathname = usePathname();
-  const [briefStats, setBriefStats] = useState<BriefStats>({ active: 0 });
+  const [briefStats, setBriefStats] = useState<BriefStats>({
+    active: initialActiveBriefs ?? 0,
+  });
   const [pwDialogOpen, setPwDialogOpen] = useState(false);
+  const prevPathRef = useRef<string | null>(null);
 
   useEffect(() => {
+    const prevPath = prevPathRef.current;
+    prevPathRef.current = pathname;
+
+    // Jika nilai awal sudah dipasok oleh Server Layout, lewati fetch saat mount pertama.
+    // Refresh hanya ketika berpindah ke/dari halaman briefs tempat jumlah brief bisa berubah.
+    const isInitialMount = prevPath === null;
+    if (isInitialMount && initialActiveBriefs !== undefined) {
+      return;
+    }
+
+    const involvesBriefs =
+      pathname.startsWith("/dashboard/briefs") ||
+      (prevPath !== null && prevPath.startsWith("/dashboard/briefs"));
+
+    if (!isInitialMount && !involvesBriefs) {
+      return;
+    }
+
     const controller = new AbortController();
     fetch("/api/briefs/stats", { signal: controller.signal })
       .then((r) => r.json())
@@ -71,7 +98,24 @@ export function Sidebar({ user }: { user: Session["user"] }) {
         if (err instanceof DOMException && err.name === "AbortError") return;
       });
     return () => controller.abort();
-  }, [pathname]);
+  }, [pathname, initialActiveBriefs]);
+
+  useEffect(() => {
+    function handleBriefsUpdated() {
+      fetch("/api/briefs/stats")
+        .then((r) => r.json())
+        .then((d) => {
+          if (d && typeof d.active === "number") {
+            setBriefStats({ active: d.active });
+          }
+        })
+        .catch(() => {
+          // Silent
+        });
+    }
+    window.addEventListener("briefs:updated", handleBriefsUpdated);
+    return () => window.removeEventListener("briefs:updated", handleBriefsUpdated);
+  }, []);
 
   const allNavItems: NavItem[] = [
     ...(SHOW_OVERVIEW_PAGE

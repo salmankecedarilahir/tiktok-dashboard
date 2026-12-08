@@ -18,6 +18,90 @@ export interface SessionValidationUser {
   mustChangePassword: boolean;
 }
 
+interface CachedSessionUserEntry {
+  user: SessionValidationUser | null;
+  expiresAt: number;
+}
+
+const sessionUserCache = new Map<string, CachedSessionUserEntry>();
+const inFlightSessionUserFetches = new Map<
+  string,
+  Promise<SessionValidationUser | null>
+>();
+const MAX_SESSION_USER_CACHE_SIZE = 500;
+
+/**
+ * Mengambil snapshot user untuk revalidasi JWT dengan cache in-memory 60 detik
+ * dan deduplikasi request konkuren.
+ *
+ * Alasan: `auth()` yang dipanggil di Server Component dan API Route tidak
+ * menulis ulang cookie JWT ke browser, sehingga `token.validatedAt` di cookie
+ * tetap memakai timestamp login awal. Tanpa cache singkat ini, setiap navigasi
+ * dan setiap API call setelah 60 detik akan memukul DB (`prisma.user.findUnique`).
+ *
+ * Keamanan tetap identik: TTL <= SESSION_REVALIDATION_INTERVAL_MS (60 detik),
+ * bypass saat `forceRefresh` (`trigger === "update"`), dan langsung di-invalidate
+ * setiap kali role/status/password user diubah.
+ */
+export async function fetchSessionValidationUserCached(
+  userId: string,
+  loader: (id: string) => Promise<SessionValidationUser | null>,
+  options?: { forceRefresh?: boolean; now?: number }
+): Promise<SessionValidationUser | null> {
+  const now = options?.now ?? Date.now();
+  const forceRefresh = options?.forceRefresh ?? false;
+
+  if (!forceRefresh) {
+    const cached = sessionUserCache.get(userId);
+    if (cached && cached.expiresAt > now) {
+      return cached.user;
+    }
+
+    const inFlight = inFlightSessionUserFetches.get(userId);
+    if (inFlight) {
+      return inFlight;
+    }
+  }
+
+  const promise = loader(userId)
+    .then((user) => {
+      if (sessionUserCache.size >= MAX_SESSION_USER_CACHE_SIZE) {
+        const oldestKey = sessionUserCache.keys().next().value;
+        if (oldestKey !== undefined) {
+          sessionUserCache.delete(oldestKey);
+        }
+      }
+      sessionUserCache.set(userId, {
+        user,
+        expiresAt: Date.now() + SESSION_REVALIDATION_INTERVAL_MS,
+      });
+      return user;
+    })
+    .finally(() => {
+      if (inFlightSessionUserFetches.get(userId) === promise) {
+        inFlightSessionUserFetches.delete(userId);
+      }
+    });
+
+  inFlightSessionUserFetches.set(userId, promise);
+  return promise;
+}
+
+/**
+ * Hapus cache validasi sesi untuk user tertentu secara instan
+ * (dipanggil saat role, isActive, atau password/tokenVersion berubah).
+ */
+export function invalidateSessionUserCache(userId: string): void {
+  sessionUserCache.delete(userId);
+  inFlightSessionUserFetches.delete(userId);
+}
+
+/** Reset seluruh cache validasi sesi (untuk keperluan test). */
+export function clearSessionUserCache(): void {
+  sessionUserCache.clear();
+  inFlightSessionUserFetches.clear();
+}
+
 export interface RevalidateJwtParams {
   token: JWT;
   trigger?: "signIn" | "signUp" | "update";

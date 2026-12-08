@@ -109,11 +109,63 @@ export const GET = withAuth(
   async (_req, { session }) => {
     const plans = await prisma.contributionPlan.findMany({
       orderBy: { createdAt: "desc" },
-      include: CONTRIBUTION_PLAN_INCLUDE,
+      select: {
+        id: true,
+        campaignId: true,
+        title: true,
+        brandId: true,
+        brand: { select: { id: true, name: true, isActive: true } },
+        totalAmount: true,
+        date: true,
+        status: true,
+        createdAt: true,
+        updatedAt: true,
+        members: {
+          select: {
+            id: true,
+            staff: { select: { name: true } },
+            teamRole: { select: { name: true } },
+          },
+          orderBy: { staff: { name: "asc" } },
+        },
+        tasks: {
+          select: {
+            id: true,
+            title: true,
+            weight: true,
+          },
+          orderBy: { orderNumber: "asc" },
+        },
+      },
     });
 
     const serializedPlans = plans.map((p) =>
-      redactContributionPlan(serializeContributionPlan(p), session.user.role)
+      redactContributionPlan(
+        {
+          id: p.id,
+          campaignId: p.campaignId,
+          title: p.title,
+          brandId: p.brandId,
+          brandName: p.brand?.name ?? null,
+          brand: p.brand,
+          totalAmount: Number(p.totalAmount),
+          date: p.date.toISOString(),
+          status: p.status,
+          members: (p.members || []).map((m) => ({
+            id: m.id,
+            name: m.staff.name,
+            role: m.teamRole?.name ?? null,
+          })),
+          tasks: (p.tasks || []).map((t) => ({
+            id: t.id,
+            title: t.title,
+            weight: t.weight,
+          })),
+          createdAt: p.createdAt.toISOString(),
+          updatedAt: p.updatedAt.toISOString(),
+        },
+        session.user.role
+      )
     );
 
     return NextResponse.json({ plans: serializedPlans });

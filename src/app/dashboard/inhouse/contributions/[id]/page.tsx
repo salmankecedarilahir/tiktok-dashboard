@@ -1,4 +1,11 @@
 import { requirePagePermission } from "@/lib/page-auth";
+import { prisma } from "@/lib/prisma";
+import {
+  CONTRIBUTION_PLAN_INCLUDE,
+  serializeContributionPlan,
+} from "@/lib/contribution-server";
+import { redactContributionPlan } from "@/lib/redact";
+import { uuidSchema } from "@/lib/master-data-server";
 import { ContributionEditorClient } from "./contribution-editor-client";
 
 export const dynamic = "force-dynamic";
@@ -9,7 +16,39 @@ export default async function ContributionDetailPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  await requirePagePermission("contribution:read");
+  const session = await requirePagePermission("contribution:read");
   const { id } = await params;
-  return <ContributionEditorClient planId={id} />;
+
+  let initialPlan = undefined;
+  let initialTeamRoles = undefined;
+
+  if (uuidSchema.safeParse(id).success) {
+    const [plan, teamRoles] = await Promise.all([
+      prisma.contributionPlan.findUnique({
+        where: { id },
+        include: CONTRIBUTION_PLAN_INCLUDE,
+      }),
+      prisma.teamRole.findMany({
+        where: { isActive: true },
+        select: { id: true, name: true, isActive: true },
+        orderBy: { name: "asc" },
+      }),
+    ]);
+
+    initialTeamRoles = teamRoles;
+    if (plan) {
+      initialPlan = redactContributionPlan(
+        serializeContributionPlan(plan),
+        session.user.role
+      );
+    }
+  }
+
+  return (
+    <ContributionEditorClient
+      planId={id}
+      initialPlan={initialPlan}
+      initialTeamRoles={initialTeamRoles}
+    />
+  );
 }

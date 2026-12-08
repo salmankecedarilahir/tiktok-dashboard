@@ -9,6 +9,7 @@ import { toast } from "sonner";
 import { ArrowLeft, Save } from "lucide-react";
 
 import { usePermission } from "@/hooks/use-permission";
+import { notifyBriefsUpdated } from "@/lib/client-cache";
 import {
   MasterCombobox,
   MasterMultiCombobox,
@@ -68,6 +69,7 @@ export default function NewBriefPage() {
       if (!res.ok) throw new Error(data.error || "Failed to create");
 
       toast.success("Brief created");
+      notifyBriefsUpdated();
       router.push("/dashboard/briefs/" + data.brief.id);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to create");

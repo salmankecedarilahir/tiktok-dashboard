@@ -1,6 +1,12 @@
 "use client";
 
-import { useEffect, useState, useMemo, useCallback } from "react";
+import {
+  useEffect,
+  useState,
+  useMemo,
+  useCallback,
+  useDeferredValue,
+} from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
@@ -95,29 +101,80 @@ function generateClientMemberId(): string {
   return `temp-member-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
-export function ContributionEditorClient({ planId }: { planId: string }) {
+export function ContributionEditorClient({
+  planId,
+  initialPlan,
+  initialTeamRoles,
+}: {
+  planId: string;
+  initialPlan?: PlanData;
+  initialTeamRoles?: TeamRoleOption[];
+}) {
   const canWrite = usePermission("contribution:write");
   const canCreateMaster = usePermission("master:write");
   const canReadSensitive = usePermission("contribution:readSensitive");
-  const [teamRoles, setTeamRoles] = useState<TeamRoleOption[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [teamRoles, setTeamRoles] = useState<TeamRoleOption[]>(
+    initialTeamRoles ?? []
+  );
+  const [loading, setLoading] = useState(initialPlan === undefined);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [exportingPdf, setExportingPdf] = useState(false);
 
   // Form states
-  const [title, setTitle] = useState("");
-  const [brandId, setBrandId] = useState<string | null>(null);
-  const [brandName, setBrandName] = useState("");
-  const [totalAmount, setTotalAmount] = useState<number>(0);
-  const [objective, setObjective] = useState("");
-  const [planType, setPlanType] = useState("");
-  const [howTo, setHowTo] = useState("");
-  const [notes, setNotes] = useState("");
-  const [status, setStatus] = useState<string>("ACTIVE");
-  const [members, setMembers] = useState<PlanMember[]>([]);
-  const [tasks, setTasks] = useState<PlanTask[]>([]);
-  const [productionCosts, setProductionCosts] = useState<ProductionCostItem[]>([]);
+  const [title, setTitle] = useState(initialPlan?.title || "");
+  const [brandId, setBrandId] = useState<string | null>(
+    initialPlan?.brandId ?? null
+  );
+  const [brandName, setBrandName] = useState(initialPlan?.brandName || "");
+  const [totalAmount, setTotalAmount] = useState<number>(
+    initialPlan?.totalAmount ?? 0
+  );
+  const [objective, setObjective] = useState(initialPlan?.objective || "");
+  const [planType, setPlanType] = useState(initialPlan?.planType || "");
+  const [howTo, setHowTo] = useState(initialPlan?.howTo || "");
+  const [notes, setNotes] = useState(initialPlan?.notes || "");
+  const [status, setStatus] = useState<string>(initialPlan?.status || "ACTIVE");
+  const [members, setMembers] = useState<PlanMember[]>(() =>
+    (initialPlan?.members || []).map((m) => ({
+      id: m.id,
+      staffId: m.staffId,
+      name: m.name,
+      userId: m.userId ?? null,
+      teamRoleId: m.teamRoleId ?? null,
+      teamRoleName: m.teamRoleName ?? null,
+      staffType: m.staffType,
+    }))
+  );
+  const [tasks, setTasks] = useState<PlanTask[]>(() =>
+    (initialPlan?.tasks || []).map((t) => ({
+      id: t.id,
+      orderNumber: t.orderNumber,
+      title: t.title,
+      weight: t.weight,
+      details: t.details ?? "",
+      isAllTeam: Boolean(t.isAllTeam),
+      assigneeMemberIds: Array.isArray(t.assigneeMemberIds)
+        ? t.assigneeMemberIds
+        : [],
+      notes: t.notes ?? "",
+    }))
+  );
+  const [productionCosts, setProductionCosts] = useState<ProductionCostItem[]>(
+    () =>
+      (initialPlan?.productionCosts || []).map((c) => ({
+        id: c.id,
+        notes: c.notes ?? "",
+        totalAmount: c.totalAmount ?? 0,
+        splits: (c.splits || []).map((s) => ({
+          id: s.id,
+          memberId: s.memberId ?? null,
+          memberName: s.memberName,
+          amount: s.amount ?? 0,
+          notes: s.notes ?? "",
+        })),
+      }))
+  );
 
   // Dialog state: Add contributor from Master Staff + TeamRole
   const [addMemberOpen, setAddMemberOpen] = useState(false);
@@ -207,6 +264,7 @@ export function ContributionEditorClient({ planId }: { planId: string }) {
   }, [planId, applyPlanState]);
 
   useEffect(() => {
+    if (initialPlan !== undefined) return;
     let active = true;
     queueMicrotask(() => {
       if (active) void loadData();
@@ -214,13 +272,19 @@ export function ContributionEditorClient({ planId }: { planId: string }) {
     return () => {
       active = false;
     };
-  }, [loadData]);
+  }, [initialPlan, loadData]);
+
+  // Defer kalkulasi berat agar ketikan di input tetap responsif tanpa lag
+  const deferredTotalAmount = useDeferredValue(totalAmount);
+  const deferredMembers = useDeferredValue(members);
+  const deferredTasks = useDeferredValue(tasks);
+  const deferredProductionCosts = useDeferredValue(productionCosts);
 
   // Real-time ID-based calculation whenever members, tasks, productionCosts, or totalAmount change
   const calculation = useMemo(() => {
     return calculateContribution(
-      totalAmount,
-      members.map((m) => ({
+      deferredTotalAmount,
+      deferredMembers.map((m) => ({
         id: m.id,
         staffId: m.staffId,
         name: m.name,
@@ -228,13 +292,13 @@ export function ContributionEditorClient({ planId }: { planId: string }) {
         teamRoleId: m.teamRoleId,
         teamRoleName: m.teamRoleName,
       })),
-      tasks.map((t) => ({
+      deferredTasks.map((t) => ({
         title: t.title,
         weight: t.weight,
         isAllTeam: t.isAllTeam,
         assigneeMemberIds: t.assigneeMemberIds,
       })),
-      productionCosts.map((c) => ({
+      deferredProductionCosts.map((c) => ({
         notes: c.notes,
         totalAmount: c.totalAmount,
         splits: c.splits.map((s) => ({
@@ -244,7 +308,12 @@ export function ContributionEditorClient({ planId }: { planId: string }) {
         })),
       }))
     );
-  }, [totalAmount, members, tasks, productionCosts]);
+  }, [
+    deferredTotalAmount,
+    deferredMembers,
+    deferredTasks,
+    deferredProductionCosts,
+  ]);
 
   const totalTasksWeight = useMemo(() => {
     const raw = tasks.reduce((sum, t) => sum + (Number(t.weight) || 0), 0);

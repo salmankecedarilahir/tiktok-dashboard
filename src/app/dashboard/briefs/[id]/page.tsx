@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 
 import { usePermission } from "@/hooks/use-permission";
+import { notifyBriefsUpdated } from "@/lib/client-cache";
 import { isValidBriefStatusTransition } from "@/lib/brief-status";
 import { formatRupiah } from "@/lib/contribution-template";
 import {
@@ -180,6 +181,7 @@ export default function BriefDetailPage({
       if (!res.ok) throw new Error(data.error || "Failed to save");
 
       toast.success("Brief saved");
+      notifyBriefsUpdated();
       await loadBrief();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to save");
@@ -216,6 +218,7 @@ export default function BriefDetailPage({
       if (!res.ok) throw new Error(data.error || "Convert failed");
 
       toast.success("Brief di-convert ke Campaign & Draft Contribution Plan berhasil dibuat!");
+      notifyBriefsUpdated();
       router.push("/dashboard/campaigns/" + data.campaign.id);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Convert failed");

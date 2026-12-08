@@ -1,6 +1,8 @@
 import { redirect } from "next/navigation";
 
-import { auth } from "@/auth";
+import { getRequestSession } from "@/lib/page-auth";
+import { can } from "@/lib/permissions";
+import { prisma } from "@/lib/prisma";
 import { Sidebar } from "@/components/sidebar";
 import { Providers } from "@/components/providers";
 import { ForceChangePasswordGuard } from "@/components/dashboard/force-change-password-guard";
@@ -10,7 +12,7 @@ export default async function DashboardLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const session = await auth();
+  const session = await getRequestSession();
   if (!session?.user?.id || !session.user.role) {
     redirect("/login");
   }
@@ -27,10 +29,23 @@ export default async function DashboardLayout({
     );
   }
 
+  const initialActiveBriefs = can(session.user.role, "brief:read")
+    ? await prisma.brief.count({
+        where: {
+          status: {
+            in: ["INQUIRY", "NEGOTIATING", "CONFIRMED", "ACTIVE"],
+          },
+        },
+      })
+    : 0;
+
   return (
     <Providers session={session}>
       <div className="flex min-h-screen">
-        <Sidebar user={session.user} />
+        <Sidebar
+          user={session.user}
+          initialActiveBriefs={initialActiveBriefs}
+        />
         <main className="flex-1 overflow-x-hidden">{children}</main>
       </div>
     </Providers>

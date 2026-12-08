@@ -56,14 +56,18 @@ interface PlanItem {
   createdAt: string;
 }
 
-export function ContributionsClient() {
+export function ContributionsClient({
+  initialPlans,
+}: {
+  initialPlans?: PlanItem[];
+}) {
   const router = useRouter();
   const canWrite = usePermission("contribution:write");
   const canDelete = usePermission("contribution:delete");
   const canCreateMaster = usePermission("master:write");
   const canReadSensitive = usePermission("contribution:readSensitive");
-  const [plans, setPlans] = useState<PlanItem[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [plans, setPlans] = useState<PlanItem[]>(initialPlans ?? []);
+  const [loading, setLoading] = useState(initialPlans === undefined);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
 
   // New plan modal state
@@ -93,9 +97,10 @@ export function ContributionsClient() {
   }, []);
 
   useEffect(() => {
+    if (initialPlans !== undefined) return;
     const timer = window.setTimeout(() => void fetchPlans(), 0);
     return () => window.clearTimeout(timer);
-  }, [fetchPlans]);
+  }, [initialPlans, fetchPlans]);
 
   function parseNonNegativeAmount(raw: string): number {
     const n = Number(raw);

@@ -7,6 +7,11 @@ import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import { normalizeMasterName } from "@/lib/master-data-normalize";
+import {
+  getClientCache,
+  invalidateClientCachePrefix,
+  setClientCache,
+} from "@/lib/client-cache";
 
 export interface MasterOption {
   id: string;
@@ -80,18 +85,29 @@ export function MasterCombobox({
         setFetched({ endpoint: null, query: search, items: [] });
         return;
       }
+      const trimmed = search.trim();
+      const cacheKey = `combobox:${endpoint}:${trimmed}`;
+      const cached = getClientCache<MasterOption[]>(cacheKey);
+      if (cached) {
+        setFetched({ endpoint, query: search, items: cached });
+        setLoading(false);
+        return;
+      }
+
       setLoading(true);
       try {
         const params = new URLSearchParams({ active: "true" });
-        if (search.trim()) params.set("q", search.trim());
+        if (trimmed) params.set("q", trimmed);
         const res = await fetch(`${endpoint}?${params.toString()}`, { signal });
         if (!res.ok) throw new Error("Gagal memuat master data");
         const data = await res.json().catch(() => ({}));
         if (signal?.aborted) return;
+        const nextItems: MasterOption[] = Array.isArray(data.items) ? data.items : [];
+        setClientCache(cacheKey, nextItems, 30_000);
         setFetched({
           endpoint,
           query: search,
-          items: Array.isArray(data.items) ? data.items : [],
+          items: nextItems,
         });
       } catch (err) {
         if (err instanceof DOMException && err.name === "AbortError") return;
@@ -107,9 +123,10 @@ export function MasterCombobox({
   useEffect(() => {
     if (!open || !endpoint) return;
     const controller = new AbortController();
+    const delay = query.trim() ? 150 : 0;
     const timer = window.setTimeout(() => {
       void fetchItems(query, controller.signal);
-    }, 150);
+    }, delay);
     return () => {
       window.clearTimeout(timer);
       controller.abort();
@@ -171,6 +188,8 @@ export function MasterCombobox({
         throw new Error(data.error || "Gagal menambah data baru");
       }
       const created: MasterOption = data.item;
+      invalidateClientCachePrefix(`combobox:${endpoint}`);
+      invalidateClientCachePrefix("master:");
       setFetched((prev) => ({
         endpoint,
         query: "",
@@ -361,18 +380,29 @@ export function MasterMultiCombobox({
 
   const fetchItems = useCallback(
     async (search: string, signal?: AbortSignal) => {
+      const trimmed = search.trim();
+      const cacheKey = `combobox:${endpoint}:${trimmed}`;
+      const cached = getClientCache<MasterOption[]>(cacheKey);
+      if (cached) {
+        setFetched({ endpoint, query: search, items: cached });
+        setLoading(false);
+        return;
+      }
+
       setLoading(true);
       try {
         const params = new URLSearchParams({ active: "true" });
-        if (search.trim()) params.set("q", search.trim());
+        if (trimmed) params.set("q", trimmed);
         const res = await fetch(`${endpoint}?${params.toString()}`, { signal });
         if (!res.ok) throw new Error("Gagal memuat daftar staf");
         const data = await res.json().catch(() => ({}));
         if (signal?.aborted) return;
+        const nextItems: MasterOption[] = Array.isArray(data.items) ? data.items : [];
+        setClientCache(cacheKey, nextItems, 30_000);
         setFetched({
           endpoint,
           query: search,
-          items: Array.isArray(data.items) ? data.items : [],
+          items: nextItems,
         });
       } catch (err) {
         if (err instanceof DOMException && err.name === "AbortError") return;
@@ -387,9 +417,10 @@ export function MasterMultiCombobox({
   useEffect(() => {
     if (!open) return;
     const controller = new AbortController();
+    const delay = query.trim() ? 150 : 0;
     const timer = window.setTimeout(() => {
       void fetchItems(query, controller.signal);
-    }, 150);
+    }, delay);
     return () => {
       window.clearTimeout(timer);
       controller.abort();
@@ -461,6 +492,8 @@ export function MasterMultiCombobox({
       if (!res.ok) throw new Error(data.error || "Gagal menambah staf");
 
       const created: MasterOption = data.item;
+      invalidateClientCachePrefix(`combobox:${endpoint}`);
+      invalidateClientCachePrefix("master:");
       setFetched((prev) => ({
         endpoint,
         query: "",
